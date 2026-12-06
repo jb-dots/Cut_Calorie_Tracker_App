@@ -1,0 +1,59 @@
+name: cut
+description: Calorie deficit tracker
+
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.5.1
+  shared_preferences: ^2.2.3
+  intl: ^0.19.0
+  firebase_core: ^3.13.1
+  cloud_firestore: ^5.6.12
+  firebase_auth: ^5.6.2
+  google_sign_in: ^6.3.0
+  font_awesome_flutter: ^10.10.0
+  mobile_scanner: ^7.1.3
+  http: ^1.5.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png
+  adaptive_icon_background: '#0E0E0E'
+  adaptive_icon_foreground: assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png
+  web:
+    generate: true
+    image_path: assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png
+    background_color: '#0E0E0E'
+    theme_color: '#0E0E0E'
+  windows:
+    generate: true
+    image_path: assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png
+    icon_size: 256
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo/
+    - assets/logo/favicon_io/
+  fonts:
+    - family: BebasNeue
+      fonts:
+        - asset: assets/fonts/BebasNeue-Regular.ttf
+    - family: DMsans
+      fonts:
+        - asset: assets/fonts/DMsans-Regular.ttf
+        - asset: assets/fonts/DMsans-Medium.ttf
+          weight: 500

@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "74215079650",
+    "project_id": "calorie-tracker-f65ae",
+    "storage_bucket": "calorie-tracker-f65ae.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:74215079650:android:ac497e15e57b749c9768bb",
+        "android_client_info": {
+          "package_name": "com.example.cut"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "74215079650-a611mdc6ba8ng8omm771e2d21mqbvr2l.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.cut",
+            "certificate_hash": "eb7d54c2ac097355b479bcc9a363110a258fb7d4"
+          }
+        },
+        {
+          "client_id": "74215079650-e9tmchiv0fokiuiqqs06ca745sa0ftnt.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAX4OtfR0EdseZq-4rEHc7kw-wyA4usDuM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "74215079650-e9tmchiv0fokiuiqqs06ca745sa0ftnt.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
