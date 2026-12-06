@@ -52,8 +52,8 @@ flutter:
     - family: BebasNeue
       fonts:
         - asset: assets/fonts/BebasNeue-Regular.ttf
-    - family: DMsans
+    - family: DMSans
       fonts:
-        - asset: assets/fonts/DMsans-Regular.ttf
-        - asset: assets/fonts/DMsans-Medium.ttf
+        - asset: assets/fonts/DMSans-Regular.ttf
+        - asset: assets/fonts/DMSans-Medium.ttf
           weight: 500
