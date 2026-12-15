@@ -11,6 +11,7 @@ import '../theme/app_colors.dart';
 import '../utils/day_key.dart';
 import '../utils/format.dart';
 import '../widgets/calorie_ring.dart';
+import '../widgets/cut_logo.dart';
 import '../widgets/food_amount_sheet.dart';
 import '../widgets/food_log_item.dart';
 import '../widgets/section_card.dart';
@@ -197,17 +198,8 @@ class _Header extends StatelessWidget {
 
     return Row(
       children: [
-        ClipRect(
-          child: Transform.scale(
-            scale: 1.42,
-            child: Image.asset(
-              'assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png',
-              width: 40,
-              height: 40,
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
+        const CutLogo(size: 34),
+        const SizedBox(width: 8),
         const Text(
           'CUT',
           style: TextStyle(

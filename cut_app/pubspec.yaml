@@ -30,25 +30,24 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: false
-  image_path: assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png
+  image_path: assets/icon/icon.png
   adaptive_icon_background: '#0E0E0E'
-  adaptive_icon_foreground: assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png
+  adaptive_icon_foreground: assets/icon/foreground.png
   web:
     generate: true
-    image_path: assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png
+    image_path: assets/icon/icon.png
     background_color: '#0E0E0E'
     theme_color: '#0E0E0E'
   windows:
     generate: true
-    image_path: assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png
+    image_path: assets/icon/icon.png
     icon_size: 256
 
 flutter:
   uses-material-design: true
   assets:
     - assets/foods/
-    - assets/logo/
-    - assets/logo/favicon_io/
+    - assets/logo/cut_logo.png
   fonts:
     - family: BebasNeue
       fonts:

@@ -2,10 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-/// The logo, cropped to a square (the image itself has wide empty margins).
+/// The logo. The image is made by `tool/build_logo.dart`.
 class CutLogo extends StatelessWidget {
-  static const _image =
-      AssetImage('assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png');
+  static const _image = AssetImage('assets/logo/cut_logo.png');
 
   final double size;
 
@@ -34,7 +33,7 @@ class CutLogo extends StatelessWidget {
       image: _image,
       width: size,
       height: size,
-      fit: BoxFit.cover,
+      filterQuality: FilterQuality.medium,
       excludeFromSemantics: true,
     );
   }

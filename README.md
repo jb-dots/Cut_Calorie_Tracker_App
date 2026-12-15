@@ -154,3 +154,5 @@ cut_app/lib/
    ```
 
 Fonts (Bebas Neue and DM Sans) are already in `cut_app/assets/fonts/` and registered in `pubspec.yaml`.
+
+To change the logo, replace `cut_app/assets/icon/original.jpeg` (1024×1024, green on near-black), then run `dart run tool/build_logo.dart` and `dart run flutter_launcher_icons` from `cut_app`.

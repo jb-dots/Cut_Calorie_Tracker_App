@@ -91,13 +91,9 @@ class _AuthFormState extends ConsumerState<AuthForm> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Align(
+                      const Align(
                         alignment: Alignment.centerLeft,
-                        // Lines the logo up with the text, despite its margin.
-                        child: Transform.translate(
-                          offset: const Offset(-13, 0),
-                          child: const CutLogo(size: 84),
-                        ),
+                        child: CutLogo(size: 72),
                       ),
                       const SizedBox(height: 16),
                       Text(

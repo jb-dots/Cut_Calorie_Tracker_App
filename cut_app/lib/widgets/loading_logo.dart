@@ -43,7 +43,7 @@ class _LoadingLogoState extends State<LoadingLogo>
                 child: const CustomPaint(painter: _ArcPainter()),
               ),
             ),
-            CutLogo(size: widget.size * 0.76),
+            CutLogo(size: widget.size * 0.66),
           ],
         ),
       ),
