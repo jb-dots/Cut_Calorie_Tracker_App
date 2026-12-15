@@ -17,7 +17,10 @@ import '../widgets/food_log_item.dart';
 import '../widgets/section_card.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  /// Opens the Add tab.
+  final VoidCallback onAddFood;
+
+  const HomeScreen({super.key, required this.onAddFood});
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -131,6 +134,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
             const SizedBox(height: 12),
             _SummaryCard(log: log),
+            // Food is always logged on the current day.
+            if (isToday) ...[
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: widget.onAddFood,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: AppColors.background,
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.add, size: 22),
+                label: const Text(
+                  'ADD FOOD',
+                  style: TextStyle(
+                    fontFamily: 'BebasNeue',
+                    fontSize: 18,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             _WaterCard(waterMl: water, canEdit: isToday),
             const SizedBox(height: 20),
@@ -147,7 +174,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               SectionCard(
                 child: Text(
                   isToday
-                      ? 'No food logged yet. Tap Add to log your first meal.'
+                      ? 'No food logged yet. Add your first meal.'
                       : 'No food was logged on this day.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: AppColors.muted),

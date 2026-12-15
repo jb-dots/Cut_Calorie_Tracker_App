@@ -5,6 +5,7 @@ import '../theme/app_colors.dart';
 import '../utils/format.dart';
 import 'allergy_picker.dart';
 import 'birthday_field.dart';
+import 'dropdown_box.dart';
 import 'labeled_field.dart';
 import 'section_card.dart';
 
@@ -145,18 +146,22 @@ class _ProfileFormState extends State<ProfileForm> {
           ],
         ),
         const SizedBox(height: 12),
-        _Dropdown<Gender>(
+        FieldLabel(
           label: 'Gender',
-          value: _gender,
-          options: {for (final g in Gender.values) g: g.label},
-          onChanged: (value) => setState(() => _gender = value),
+          child: DropdownBox<Gender>(
+            value: _gender,
+            options: {for (final g in Gender.values) g: g.label},
+            onChanged: (value) => setState(() => _gender = value),
+          ),
         ),
         const SizedBox(height: 12),
-        _Dropdown<GoalMode>(
+        FieldLabel(
           label: 'Goal',
-          value: _goalMode,
-          options: {for (final m in GoalMode.values) m: m.label},
-          onChanged: (value) => setState(() => _goalMode = value),
+          child: DropdownBox<GoalMode>(
+            value: _goalMode,
+            options: {for (final m in GoalMode.values) m: m.label},
+            onChanged: (value) => setState(() => _goalMode = value),
+          ),
         ),
         const SizedBox(height: 12),
         FieldLabel(
@@ -220,53 +225,6 @@ class _SectionTitle extends StatelessWidget {
         color: AppColors.text,
         fontSize: 16,
         fontWeight: FontWeight.w600,
-      ),
-    );
-  }
-}
-
-class _Dropdown<T> extends StatelessWidget {
-  final String label;
-  final T value;
-  final Map<T, String> options;
-  final ValueChanged<T> onChanged;
-
-  const _Dropdown({
-    required this.label,
-    required this.value,
-    required this.options,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return FieldLabel(
-      label: label,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: DropdownButton<T>(
-          value: value,
-          items: [
-            for (final MapEntry(key: option, value: name) in options.entries)
-              DropdownMenuItem(value: option, child: Text(name)),
-          ],
-          isExpanded: true,
-          dropdownColor: AppColors.card,
-          underline: const SizedBox.shrink(),
-          style: const TextStyle(
-            fontFamily: 'DMSans',
-            color: AppColors.text,
-            fontSize: 14,
-          ),
-          onChanged: (value) {
-            if (value != null) onChanged(value);
-          },
-        ),
       ),
     );
   }

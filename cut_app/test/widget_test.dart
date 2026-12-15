@@ -65,8 +65,7 @@ void main() {
 
   testWidgets('Log a serving, edit it, delete it and undo', (tester) async {
     await openApp(tester, onboarded: true);
-    await tester.tap(find.text('Add'));
-    await tester.pumpAndSettle();
+    await tapButton(tester, 'ADD FOOD');
     await tester.enterText(find.byType(TextField), 'white rice');
     await tester.pumpAndSettle();
     await tapButton(tester, 'White rice (cooked)');
@@ -128,9 +127,12 @@ void main() {
     expect(find.text('What is your gender?'), findsOneWidget);
     await tapButton(tester, 'NEXT');
 
-    await tapButton(tester, 'Choose your birthday');
-    await tapButton(tester, '1999');
-    await tapButton(tester, 'OK');
+    // Feb 29 does not exist in 1999, so it becomes Feb 28.
+    await chooseFrom(tester, 'Month', 'Feb');
+    await chooseFrom(tester, 'Day', '29');
+    await tapButton(tester, 'NEXT');
+    expect(find.text('When were you born?'), findsOneWidget);
+    await chooseFrom(tester, 'Year', '1999');
     await tapButton(tester, 'NEXT');
 
     await tester.enterText(find.byType(TextField).at(0), '16');
@@ -154,7 +156,7 @@ void main() {
     final profile = StorageService(prefs).loadProfile(kDefaultUserProfile);
     expect(profile.gender, Gender.female);
     expect(profile.goalMode, GoalMode.bulk);
-    expect(profile.birthDate.year, 1999);
+    expect(profile.birthDate, DateTime(1999, 2, 28));
     expect(profile.heightCm, 160);
     expect(profile.weightKg, 60);
     expect(profile.allergies, ['Peanuts', 'Shrimp Paste']);

@@ -1,8 +1,8 @@
 // lib/screens/add_food_screen.dart
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../models/food.dart';
 import '../models/food_entry.dart';
@@ -124,59 +124,53 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Row(
+            child: Column(
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (value) => setState(() => _query = value.trim()),
-                    textInputAction: TextInputAction.search,
-                    style: const TextStyle(color: AppColors.text, fontSize: 15),
-                    decoration: appInputDecoration('Search food').copyWith(
-                      prefixIcon:
-                          const Icon(Icons.search, color: AppColors.muted),
-                      suffixIcon: _query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Clear search',
-                              icon: const Icon(Icons.close,
-                                  color: AppColors.muted),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _query = '');
-                              },
-                            ),
-                    ),
+                TextField(
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => _query = value.trim()),
+                  textInputAction: TextInputAction.search,
+                  style: const TextStyle(color: AppColors.text, fontSize: 15),
+                  decoration: appInputDecoration('Search food').copyWith(
+                    prefixIcon:
+                        const Icon(Icons.search, color: AppColors.muted),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            icon: const Icon(Icons.close,
+                                color: AppColors.muted),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                _isBarcodeLoading
-                    ? const SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: Padding(
-                          padding: EdgeInsets.all(14),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _isBarcodeLoading ? null : _scanBarcode,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: AppColors.card,
+                    foregroundColor: AppColors.accent,
+                    disabledForegroundColor: AppColors.muted,
+                    side: const BorderSide(color: AppColors.accent),
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: _isBarcodeLoading
+                      ? const SizedBox.square(
+                          dimension: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    : IconButton(
-                        onPressed: _scanBarcode,
-                        tooltip: 'Scan barcode',
-                        icon: Icon(
-                          switch (defaultTargetPlatform) {
-                            TargetPlatform.android ||
-                            TargetPlatform.iOS =>
-                              Icons.qr_code_scanner,
-                            _ => Icons.numbers,
-                          },
-                        ),
-                        style: IconButton.styleFrom(
-                          backgroundColor: AppColors.card,
-                          foregroundColor: AppColors.accent,
-                          side: const BorderSide(color: AppColors.border),
-                          fixedSize: const Size(48, 48),
-                        ),
-                      ),
+                        )
+                      : const FaIcon(FontAwesomeIcons.barcode, size: 20),
+                  label: Text(
+                    _isBarcodeLoading ? 'Looking up product...' : 'Scan barcode',
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                ),
               ],
             ),
           ),

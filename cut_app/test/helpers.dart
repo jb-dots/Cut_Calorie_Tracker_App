@@ -7,6 +7,8 @@ import 'package:cut/models/food_entry.dart';
 import 'package:cut/models/user_profile.dart';
 import 'package:cut/services/cloud_sync_service.dart';
 import 'package:cut/services/food_search.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 FoodEntry food(int id) => FoodEntry(
       id: id,
@@ -72,4 +74,16 @@ class FakeCloud implements CloudSyncService {
     this.days.putIfAbsent(userId, () => {}).addAll(days);
     this.foods.putIfAbsent(userId, () => {}).addAll(foods);
   }
+}
+
+Future<void> chooseFrom(
+    WidgetTester tester, String dropdown, String option) async {
+  // The hint itself ignores taps; the dropdown behind it takes them.
+  await tester.tap(find.text(dropdown), warnIfMissed: false);
+  await tester.pumpAndSettle();
+  await tester.scrollUntilVisible(find.text(option), 150,
+      scrollable: find.byType(Scrollable).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option).last);
+  await tester.pumpAndSettle();
 }

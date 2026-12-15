@@ -92,12 +92,13 @@ void main() {
   }
 
   Future<void> answerSetup(WidgetTester tester) async {
-    for (final label in [
-      'Cut', 'NEXT', 'Female', 'NEXT', //
-      'Choose your birthday', '1999', 'OK', 'NEXT',
-    ]) {
+    for (final label in ['Cut', 'NEXT', 'Female', 'NEXT']) {
       await tap(tester, label);
     }
+    await chooseFrom(tester, 'Year', '1999');
+    await chooseFrom(tester, 'Month', 'Mar');
+    await chooseFrom(tester, 'Day', '9');
+    await tap(tester, 'NEXT');
     await tester.enterText(find.byType(TextField).at(0), '160');
     await tester.enterText(find.byType(TextField).at(1), '60');
     await tester.pump();

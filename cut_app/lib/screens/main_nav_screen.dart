@@ -43,10 +43,10 @@ class _MainNavScreenState extends State<MainNavScreen> {
       body: PageView(
         controller: _pageController,
         onPageChanged: (index) => setState(() => _index = index),
-        children: const [
-          HomeScreen(),
-          AddFoodScreen(),
-          ProfileScreen(),
+        children: [
+          HomeScreen(onAddFood: () => _onTap(1)),
+          const AddFoodScreen(),
+          const ProfileScreen(),
         ],
       ),
       bottomNavigationBar: BottomNavigationBar(

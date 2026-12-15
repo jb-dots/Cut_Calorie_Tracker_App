@@ -117,9 +117,10 @@ cut_app/lib/
 └── widgets/
     ├── allergy_picker.dart          # Allergy chips
     ├── auth_form.dart               # Layout shared by sign-in and registration
-    ├── birthday_field.dart          # Birthday picker
+    ├── birthday_field.dart          # Year, month and day dropdowns
     ├── calorie_ring.dart            # Animated circular progress ring
     ├── cut_logo.dart                # The logo
+    ├── dropdown_box.dart            # Shared dropdown
     ├── food_amount_sheet.dart       # Panel for choosing the amount
     ├── food_log_item.dart           # Log entry card
     ├── labeled_field.dart           # Shared text fields
