@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 import '../models/food_entry.dart';
+import '../theme/app_colors.dart';
 
 class FoodLogItem extends StatelessWidget {
   final FoodEntry entry;
@@ -23,9 +24,9 @@ class FoodLogItem extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E1E1E),
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF2A2A2A)),
+        border: Border.all(color: AppColors.border),
       ),
       child: Row(
         children: [
@@ -37,7 +38,7 @@ class FoodLogItem extends StatelessWidget {
                 Text(
                   entry.name,
                   style: const TextStyle(
-                    color: Color(0xFFF0F0F0),
+                    color: AppColors.text,
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                   ),
@@ -47,7 +48,7 @@ class FoodLogItem extends StatelessWidget {
                 Text(
                   '${entry.gramsEaten.toStringAsFixed(0)}g weighed',
                   style: const TextStyle(
-                    color: Color(0xFF777777),
+                    color: AppColors.muted,
                     fontSize: 11,
                   ),
                 ),
@@ -55,7 +56,7 @@ class FoodLogItem extends StatelessWidget {
                 Text(
                   'C ${entry.carbs.toStringAsFixed(1)}g • F ${entry.fats.toStringAsFixed(1)}g • P ${entry.protein.toStringAsFixed(1)}g',
                   style: const TextStyle(
-                    color: Color(0xFF777777),
+                    color: AppColors.muted,
                     fontSize: 11,
                   ),
                 ),
@@ -68,7 +69,7 @@ class FoodLogItem extends StatelessWidget {
             style: const TextStyle(
               fontFamily: 'BebasNeue',
               fontSize: 24,
-              color: Color(0xFFC8F135),
+              color: AppColors.accent,
             ),
           ),
           const SizedBox(width: 12),
@@ -81,7 +82,7 @@ class FoodLogItem extends StatelessWidget {
               height: 18,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: Color(0xFF777777),
+                color: AppColors.muted,
               ),
             )
           else
@@ -89,7 +90,7 @@ class FoodLogItem extends StatelessWidget {
               onTap: onDelete,
               child: const Icon(
                 Icons.close,
-                color: Color(0xFF444444),
+                color: AppColors.placeholder,
                 size: 18,
               ),
             ),

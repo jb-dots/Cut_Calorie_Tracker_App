@@ -10,104 +10,55 @@ class MacroEstimate {
   });
 }
 
+/// Rough split of a food's calories, for foods without macro data.
 class MacroEstimator {
+  static const _starchy = [
+    'rice', 'bread', 'pandesal', 'pasta', 'noodle', 'oat', 'cake', 'pancake',
+    'cheesecake', 'pie', 'cookie', 'chips', 'fries', 'potato', 'camote',
+    'kamote', 'banana', 'soda', 'cola', 'milk tea', 'juice', 'palabok',
+    'pancit', 'spaghetti', //
+  ];
+  static const _meaty = [
+    'chicken', 'chickenjoy', 'beef', 'pork', 'goat', 'fish', 'bangus', 'tuna',
+    'sardine', 'sardinas', 'galunggong', 'tilapia', 'salmon', 'shrimp', 'egg',
+    'liempo', 'sisig', 'adobo', 'tocino', 'longganisa', 'steak', //
+  ];
+  static const _rich = [
+    'nut', 'peanut', 'almond', 'walnut', 'cheese', 'chocolate', 'ice cream',
+    'sundae', //
+  ];
+  static const _pureFat = [
+    'oil', 'butter', 'margarine', 'lard', 'mayo', 'mayonnaise', //
+  ];
+
   static MacroEstimate estimate({
     required double caloriesPer100,
     required String foodName,
   }) {
-    final name = foodName.toLowerCase();
+    // Chicken oil is an oil, not chicken.
+    final name = foodName.toLowerCase().replaceAll('chicken oil', 'oil');
 
-    double carbRatio = 0.45;
-    double fatRatio = 0.35;
+    // Fats come last: in "tuna in oil" or "peanut butter" the other word says
+    // more about the food.
+    final (double carbRatio, double fatRatio) = switch (name) {
+      _ when _mentions(name, _starchy) => (0.65, 0.15),
+      _ when _mentions(name, _meaty) => (0.1, 0.5),
+      _ when _mentions(name, _rich) => (0.25, 0.6),
+      _ when _mentions(name, _pureFat) => (0.02, 0.95),
+      _ => (0.45, 0.35),
+    };
 
-    if (_containsAny(name, const [
-      'oil',
-      'butter',
-      'margarine',
-      'lard',
-      'mayo',
-      'mayonnaise',
-      'chicken oil',
-    ])) {
-      carbRatio = 0.02;
-      fatRatio = 0.95;
-    } else if (_containsAny(name, const [
-      'rice',
-      'bread',
-      'pandesal',
-      'pasta',
-      'noodle',
-      'oat',
-      'cake',
-      'pie',
-      'cookie',
-      'chips',
-      'fries',
-      'banana',
-      'soda',
-      'cola',
-      'milk tea',
-      'juice',
-      'palabok',
-      'spaghetti',
-    ])) {
-      carbRatio = 0.65;
-      fatRatio = 0.15;
-    } else if (_containsAny(name, const [
-      'chicken',
-      'beef',
-      'pork',
-      'fish',
-      'tuna',
-      'egg',
-      'shrimp',
-      'liempo',
-      'sisig',
-      'adobo',
-      'tocino',
-      'longganisa',
-      'bangus',
-      'galunggong',
-      'tilapia',
-      'steak',
-    ])) {
-      carbRatio = 0.1;
-      fatRatio = 0.5;
-    } else if (_containsAny(name, const [
-      'nuts',
-      'peanut',
-      'almond',
-      'walnut',
-      'cheese',
-      'chocolate',
-      'ice cream',
-      'sundae',
-    ])) {
-      carbRatio = 0.25;
-      fatRatio = 0.6;
-    }
-
-    final safeCalories = caloriesPer100 < 0 ? 0 : caloriesPer100;
-    final carbs = (safeCalories * carbRatio) / 4;
-    final fats = (safeCalories * fatRatio) / 9;
-    final proteinRatio = (1 - carbRatio - fatRatio).clamp(0, 1).toDouble();
-    final protein = (safeCalories * proteinRatio) / 4;
-
+    final calories = caloriesPer100 < 0 ? 0.0 : caloriesPer100;
     return MacroEstimate(
-      carbsPer100: _round1(carbs),
-      fatsPer100: _round1(fats),
-      proteinPer100: _round1(protein),
+      carbsPer100: _round1(calories * carbRatio / 4),
+      fatsPer100: _round1(calories * fatRatio / 9),
+      proteinPer100: _round1(calories * (1 - carbRatio - fatRatio) / 4),
     );
   }
 
-  static bool _containsAny(String text, List<String> terms) {
-    for (final term in terms) {
-      if (text.contains(term)) return true;
-    }
-    return false;
-  }
+  /// Matches whole words only, so "boiled" is not "oil". Allows a plural s.
+  static bool _mentions(String name, List<String> terms) =>
+      terms.any((term) => RegExp('\\b${term}s?\\b').hasMatch(name));
 
-  static double _round1(double value) {
-    return (value * 10).roundToDouble() / 10;
-  }
+  static double _round1(double value) => (value * 10).roundToDouble() / 10;
 }

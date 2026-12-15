@@ -1,14 +1,15 @@
 // lib/providers/calorie_provider.dart
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/food_entry.dart';
 import '../models/user_profile.dart';
-import '../services/cloud_sync_service.dart';
 import '../services/storage_service.dart';
+import '../utils/day_key.dart';
+import 'account_provider.dart';
 
+/// Only used until the user has completed the setup.
 final UserProfile kDefaultUserProfile = UserProfile(
   weightKg: 70,
   heightCm: 170,
@@ -18,9 +19,6 @@ final UserProfile kDefaultUserProfile = UserProfile(
   allergies: const [],
 );
 
-// ---------------------------------------------------------------------------
-// StorageService provider — initialized async before the app starts
-// ---------------------------------------------------------------------------
 final sharedPrefsProvider = Provider<SharedPreferences>((ref) {
   // Overridden in main.dart after awaiting SharedPreferences.getInstance()
   throw UnimplementedError('SharedPreferences not yet initialized');
@@ -30,79 +28,59 @@ final storageServiceProvider = Provider<StorageService>((ref) {
   return StorageService(ref.watch(sharedPrefsProvider));
 });
 
-final firebaseReadyProvider = Provider<bool>((ref) => false);
+// ---------------------------------------------------------------------------
+// Current day — the log and water intake reload when it changes
+// ---------------------------------------------------------------------------
 
-final firebaseAuthProvider = Provider<FirebaseAuth?>((ref) {
-  if (!ref.watch(firebaseReadyProvider)) return null;
-  return FirebaseAuth.instance;
-});
+/// Replaceable in tests.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
 
-final authStateChangesProvider = StreamProvider<User?>((ref) {
-  final auth = ref.watch(firebaseAuthProvider);
-  if (auth == null) return const Stream.empty();
-  return auth.authStateChanges();
-});
+class CurrentDayNotifier extends Notifier<String> {
+  @override
+  String build() => _today();
 
-enum SyncStatus { idle, syncing, synced, failed }
+  /// Moves to a new day if midnight has passed. Returns today's key.
+  ///
+  /// Called before changing today's data, so it never lands on the wrong day.
+  String refresh() {
+    final today = _today();
+    if (today != state) state = today;
+    return today;
+  }
 
-final syncStatusProvider = StateProvider<SyncStatus>((ref) => SyncStatus.idle);
+  String _today() => dayKey(ref.read(clockProvider)());
+}
 
-final cloudSyncServiceProvider = Provider<CloudSyncService?>((ref) {
-  final enabled = ref.watch(firebaseReadyProvider);
-  if (!enabled) return null;
-  return CloudSyncService(FirebaseFirestore.instance, ref.watch(storageServiceProvider));
-});
+final currentDayProvider =
+    NotifierProvider<CurrentDayNotifier, String>(CurrentDayNotifier.new);
 
 // ---------------------------------------------------------------------------
-// Food log notifier
+// Today's food and water
 // ---------------------------------------------------------------------------
+
 class FoodLogNotifier extends Notifier<List<FoodEntry>> {
   @override
   List<FoodEntry> build() {
-    // Load from storage on first build
-    return ref.read(storageServiceProvider).loadLog();
+    final day = ref.watch(currentDayProvider);
+    return ref.read(storageServiceProvider).loadFoodForDate(day);
   }
 
-  Future<void> add(FoodEntry entry) async {
-    state = [...state, entry];
-    await _persist();
-    await _syncToCloud();
-  }
+  Future<void> add(FoodEntry entry) => _update((log) => [...log, entry]);
 
-  Future<void> remove(int id) async {
-    state = state.where((e) => e.id != id).toList();
-    await _persist();
-    await _syncToCloud();
-  }
+  Future<void> remove(int id) =>
+      _update((log) => log.where((e) => e.id != id).toList());
 
-  Future<void> reset() async {
-    state = [];
-    await ref.read(storageServiceProvider).clearLog();
-    await _syncToCloud();
-  }
+  Future<void> reset() => _update((_) => []);
 
-  Future<void> _persist() async {
-    await ref.read(storageServiceProvider).saveLog(state);
-  }
-
-  Future<void> _syncToCloud() async {
-    final sync = ref.read(cloudSyncServiceProvider);
-    if (sync == null) return;
-
-    final profile = ref.read(userProfileProvider);
-    final auth = ref.read(firebaseAuthProvider);
-
-    ref.read(syncStatusProvider.notifier).state = SyncStatus.syncing;
-    try {
-      await sync.syncUserData(
-        profile: profile,
-        log: state,
-        userId: auth?.currentUser?.uid,
-      );
-      ref.read(syncStatusProvider.notifier).state = SyncStatus.synced;
-    } catch (_) {
-      ref.read(syncStatusProvider.notifier).state = SyncStatus.failed;
-    }
+  Future<void> _update(
+      List<FoodEntry> Function(List<FoodEntry> log) change) async {
+    // Read these first: ref is off limits once the day has changed.
+    final storage = ref.read(storageServiceProvider);
+    final sync = ref.read(syncProvider.notifier);
+    final day = ref.read(currentDayProvider.notifier).refresh();
+    state = change(state);
+    await storage.saveFoodForDate(day, state);
+    sync.request();
   }
 }
 
@@ -112,34 +90,35 @@ final foodLogProvider =
 class WaterIntakeNotifier extends Notifier<int> {
   @override
   int build() {
-    return ref.read(storageServiceProvider).loadWaterMlForDate(_todayKey());
+    final day = ref.watch(currentDayProvider);
+    return ref.read(storageServiceProvider).loadWaterMlForDate(day);
   }
 
-  Future<void> add(int ml) async {
-    if (ml <= 0) return;
-    state += ml;
-    await ref.read(storageServiceProvider).saveWaterMlForDate(_todayKey(), state);
-  }
+  Future<void> add(int ml) => _update((current) => current + ml);
 
-  Future<void> remove(int ml) async {
-    if (ml <= 0) return;
-    state = (state - ml).clamp(0, 1000000);
-    await ref.read(storageServiceProvider).saveWaterMlForDate(_todayKey(), state);
-  }
+  Future<void> remove(int ml) => _update((current) => current - ml);
 
-  Future<void> reset() async {
-    state = 0;
-    await ref.read(storageServiceProvider).saveWaterMlForDate(_todayKey(), 0);
-  }
+  Future<void> reset() => _update((_) => 0);
 
-  String _todayKey() {
-    final now = DateTime.now();
-    return '${now.year}-${now.month}-${now.day}';
+  Future<void> _update(int Function(int current) change) async {
+    // Read these first: ref is off limits once the day has changed.
+    final storage = ref.read(storageServiceProvider);
+    final sync = ref.read(syncProvider.notifier);
+    final day = ref.read(currentDayProvider.notifier).refresh();
+    state = change(state).clamp(0, 1000000);
+    await storage.saveWaterMlForDate(day, state);
+    sync.request();
   }
 }
 
 final waterIntakeProvider =
     NotifierProvider<WaterIntakeNotifier, int>(WaterIntakeNotifier.new);
+
+final waterGoalMlProvider = Provider<int>((ref) => 2000);
+
+// ---------------------------------------------------------------------------
+// Profile and app flags
+// ---------------------------------------------------------------------------
 
 class UserProfileNotifier extends Notifier<UserProfile> {
   @override
@@ -150,24 +129,7 @@ class UserProfileNotifier extends Notifier<UserProfile> {
   Future<void> updateProfile(UserProfile profile) async {
     state = profile;
     await ref.read(storageServiceProvider).saveProfile(profile);
-
-    final sync = ref.read(cloudSyncServiceProvider);
-    if (sync != null) {
-      final log = ref.read(foodLogProvider);
-      final auth = ref.read(firebaseAuthProvider);
-
-      ref.read(syncStatusProvider.notifier).state = SyncStatus.syncing;
-      try {
-        await sync.syncUserData(
-          profile: profile,
-          log: log,
-          userId: auth?.currentUser?.uid,
-        );
-        ref.read(syncStatusProvider.notifier).state = SyncStatus.synced;
-      } catch (_) {
-        ref.read(syncStatusProvider.notifier).state = SyncStatus.failed;
-      }
-    }
+    ref.read(syncProvider.notifier).request();
   }
 }
 
@@ -189,6 +151,7 @@ class OnboardingNotifier extends Notifier<bool> {
 final onboardingCompleteProvider =
     NotifierProvider<OnboardingNotifier, bool>(OnboardingNotifier.new);
 
+/// True when the user chose to continue as a guest.
 class AuthBypassNotifier extends Notifier<bool> {
   @override
   bool build() {
@@ -205,49 +168,10 @@ final authBypassProvider =
     NotifierProvider<AuthBypassNotifier, bool>(AuthBypassNotifier.new);
 
 // ---------------------------------------------------------------------------
-// Derived providers — computed from the log
+// Daily calorie target
 // ---------------------------------------------------------------------------
 
-/// Total calories consumed today
-final totalCaloriesProvider = Provider<double>((ref) {
-  final log = ref.watch(foodLogProvider);
-  return log.fold(0.0, (acc, e) => acc + e.calories);
-});
-
-/// Total carbs consumed today in grams
-final totalCarbsProvider = Provider<double>((ref) {
-  final log = ref.watch(foodLogProvider);
-  return log.fold(0.0, (acc, e) => acc + e.carbs);
-});
-
-/// Total fats consumed today in grams
-final totalFatsProvider = Provider<double>((ref) {
-  final log = ref.watch(foodLogProvider);
-  return log.fold(0.0, (acc, e) => acc + e.fats);
-});
-
-/// Total protein consumed today in grams
-final totalProteinProvider = Provider<double>((ref) {
-  final log = ref.watch(foodLogProvider);
-  return log.fold(0.0, (acc, e) => acc + e.protein);
-});
-
-final waterGoalMlProvider = Provider<int>((ref) => 2000);
-
-final waterProgressProvider = Provider<double>((ref) {
-  final intake = ref.watch(waterIntakeProvider).toDouble();
-  final goal = ref.watch(waterGoalMlProvider).toDouble();
-  if (goal <= 0) return 0;
-  return (intake / goal).clamp(0, 1);
-});
-
-final waterRemainingMlProvider = Provider<int>((ref) {
-  final intake = ref.watch(waterIntakeProvider);
-  final goal = ref.watch(waterGoalMlProvider);
-  return (goal - intake).clamp(0, 1000000);
-});
-
-/// Dynamic daily target using an estimated cutting target from profile values.
+/// Mifflin-St Jeor with a light activity factor, adjusted for the goal.
 final dailyTargetProvider = Provider<double>((ref) {
   final profile = ref.watch(userProfileProvider);
   final age = profile.age.clamp(15, 90);
@@ -264,21 +188,4 @@ final dailyTargetProvider = Provider<double>((ref) {
   };
 
   return adjusted.clamp(1200, 4200);
-});
-
-/// Remaining calories (can be negative if over target)
-final remainingCaloriesProvider = Provider<double>((ref) {
-  return ref.watch(dailyTargetProvider) - ref.watch(totalCaloriesProvider);
-});
-
-/// Progress as a 0.0–1.0 value (clamped at 1.0)
-final calorieProgressProvider = Provider<double>((ref) {
-  final total = ref.watch(totalCaloriesProvider);
-  final target = ref.watch(dailyTargetProvider);
-  return (total / target).clamp(0.0, 1.0);
-});
-
-/// True when user has exceeded their daily target
-final isOverTargetProvider = Provider<bool>((ref) {
-  return ref.watch(totalCaloriesProvider) > ref.watch(dailyTargetProvider);
 });

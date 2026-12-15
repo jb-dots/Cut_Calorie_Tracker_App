@@ -1,26 +1,27 @@
 // lib/main.dart
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
+import 'providers/account_provider.dart';
 import 'providers/calorie_provider.dart';
-import 'services/cloud_sync_service.dart';
 import 'services/storage_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_nav_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'theme/app_colors.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize SharedPreferences before the app starts
   final prefs = await SharedPreferences.getInstance();
   final firebaseReady = await _initFirebaseSafe();
-  await _restoreCloudDataSafe(prefs, firebaseReady);
+  if (firebaseReady) await _claimLocalData(StorageService(prefs));
 
   runApp(
     ProviderScope(
@@ -34,22 +35,6 @@ void main() async {
   );
 }
 
-Future<void> _restoreCloudDataSafe(
-  SharedPreferences prefs,
-  bool firebaseReady,
-) async {
-  if (!firebaseReady) return;
-
-  try {
-    final storage = StorageService(prefs);
-    final sync = CloudSyncService(FirebaseFirestore.instance, storage);
-    final userId = FirebaseAuth.instance.currentUser?.uid;
-    await sync.pullUserDataToLocal(userId: userId);
-  } catch (_) {
-    // Keep local-first behavior if restore fails.
-  }
-}
-
 Future<bool> _initFirebaseSafe() async {
   try {
     await Firebase.initializeApp(
@@ -61,45 +46,102 @@ Future<bool> _initFirebaseSafe() async {
   }
 }
 
-class CutApp extends ConsumerWidget {
+/// Older versions did not record which account the local data belongs to.
+/// If someone is already signed in at startup, it is theirs.
+Future<void> _claimLocalData(StorageService storage) async {
+  final userId = FirebaseAuth.instance.currentUser?.uid;
+  if (userId == null || storage.owner == userId) return;
+  if (storage.owner != null) await storage.clearUserData();
+  await storage.saveOwner(userId);
+}
+
+class CutApp extends ConsumerStatefulWidget {
   const CutApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isOnboardingComplete = ref.watch(onboardingCompleteProvider);
-    final firebaseReady = ref.watch(firebaseReadyProvider);
-    final authBypass = ref.watch(authBypassProvider);
-    final authState = ref.watch(authStateChangesProvider);
+  ConsumerState<CutApp> createState() => _CutAppState();
+}
 
-    Widget home;
-    if (!isOnboardingComplete) {
-      home = const OnboardingScreen();
-    } else if (!firebaseReady || authBypass) {
-      home = const MainNavScreen();
-    } else {
-      home = authState.when(
-        data: (user) => user == null ? const LoginScreen() : const MainNavScreen(),
-        loading: () => const _SplashGate(),
-        error: (_, __) => const LoginScreen(),
-      );
+class _CutAppState extends ConsumerState<CutApp> with WidgetsBindingObserver {
+  Timer? _midnightTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleMidnight();
+    // After the first frame, so a slow connection never delays the app.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(syncProvider.notifier).pull();
+    });
+  }
+
+  @override
+  void dispose() {
+    _midnightTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // Timers do not run while the phone sleeps.
+    ref.read(currentDayProvider.notifier).refresh();
+    _scheduleMidnight();
+    ref.read(syncProvider.notifier).request();
+  }
+
+  void _scheduleMidnight() {
+    _midnightTimer?.cancel();
+    final now = DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    _midnightTimer = Timer(
+      midnight.difference(now) + const Duration(seconds: 1),
+      () {
+        ref.read(currentDayProvider.notifier).refresh();
+        _scheduleMidnight();
+      },
+    );
+  }
+
+  Widget _home() {
+    if (!ref.watch(onboardingCompleteProvider)) return const OnboardingScreen();
+    if (!ref.watch(firebaseReadyProvider) || ref.watch(authBypassProvider)) {
+      return const MainNavScreen();
     }
 
+    final accountId = ref.watch(accountProvider);
+    return ref.watch(authStateChangesProvider).when(
+          data: (user) {
+            if (user == null) return const LoginScreen();
+            // Signed in, but the account's data is still loading.
+            if (user.uid != accountId) return const _SplashGate();
+            return const MainNavScreen();
+          },
+          loading: () => const _SplashGate(),
+          error: (_, __) => const LoginScreen(),
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Cut',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0E0E0E),
+        scaffoldBackgroundColor: AppColors.background,
         colorScheme: const ColorScheme.dark(
-          primary: Color(0xFFC8F135),
-          surface: Color(0xFF171717),
+          primary: AppColors.accent,
+          surface: AppColors.surface,
         ),
         fontFamily: 'DMSans',
         snackBarTheme: const SnackBarThemeData(
-          contentTextStyle: TextStyle(color: Color(0xFF0E0E0E)),
+          contentTextStyle: TextStyle(color: AppColors.background),
         ),
       ),
-      home: home,
+      home: _home(),
     );
   }
 }
@@ -110,7 +152,7 @@ class _SplashGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Scaffold(
-      backgroundColor: Color(0xFF0E0E0E),
+      backgroundColor: AppColors.background,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -128,7 +170,7 @@ class _SplashGate extends StatelessWidget {
               'CUT',
               style: TextStyle(
                 fontFamily: 'BebasNeue',
-                color: Color(0xFFC8F135),
+                color: AppColors.accent,
                 fontSize: 38,
                 letterSpacing: 1.6,
               ),
@@ -138,7 +180,7 @@ class _SplashGate extends StatelessWidget {
               width: 24,
               height: 24,
               child: CircularProgressIndicator(
-                color: Color(0xFFC8F135),
+                color: AppColors.accent,
                 strokeWidth: 2,
               ),
             ),

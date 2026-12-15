@@ -43,7 +43,7 @@ class FoodLookupItem {
 class FoodLookupService {
   static const List<FoodLookupItem> _foods = [
     // Filipino staples and rice variants
-    FoodLookupItem(name: 'White rice (cooked)', calPer100: 130),
+    FoodLookupItem(name: 'White rice (cooked)', calPer100: 130, carbsPer100: 28.2, fatsPer100: 0.3, proteinPer100: 2.7),
     FoodLookupItem(name: 'Java rice', calPer100: 170),
     FoodLookupItem(name: 'Garlic rice (sinangag)', calPer100: 180),
     FoodLookupItem(name: 'Fried rice (Filipino style)', calPer100: 190),
@@ -216,7 +216,7 @@ class FoodLookupService {
     FoodLookupItem(name: 'Mang Inasal crema de leche halo-halo', calPer100: 215),
     FoodLookupItem(name: 'Mang Inasal extra chicken oil', calPer100: 880),
     FoodLookupItem(name: 'Mang Inasal sinigang soup', calPer100: 40),
-    FoodLookupItem(name: 'Mang Inasal softdrink regular', calPer100: 43),
+    FoodLookupItem(name: 'Mang Inasal softdrink regular', calPer100: 43, carbsPer100: 10.8, fatsPer100: 0, proteinPer100: 0),
 
     // Canned foods
     FoodLookupItem(name: 'Century Tuna flakes in oil', calPer100: 215),
@@ -241,9 +241,9 @@ class FoodLookupService {
     FoodLookupItem(name: 'Palm corned beef', calPer100: 255),
     FoodLookupItem(name: 'Hunt pork and beans', calPer100: 120),
     FoodLookupItem(name: 'Campbells mushroom soup', calPer100: 75),
-    FoodLookupItem(name: 'Nestle carnation evaporated milk', calPer100: 134),
-    FoodLookupItem(name: 'Angel condensed milk', calPer100: 321),
-    FoodLookupItem(name: 'Alaska condensed milk', calPer100: 325),
+    FoodLookupItem(name: 'Nestle carnation evaporated milk', calPer100: 134, carbsPer100: 10, fatsPer100: 7.6, proteinPer100: 6.8),
+    FoodLookupItem(name: 'Angel condensed milk', calPer100: 321, carbsPer100: 54.4, fatsPer100: 8.7, proteinPer100: 7.9),
+    FoodLookupItem(name: 'Alaska condensed milk', calPer100: 325, carbsPer100: 54.4, fatsPer100: 8.7, proteinPer100: 7.9),
     FoodLookupItem(name: 'Del Monte fruit cocktail', calPer100: 95),
     FoodLookupItem(name: 'Dole pineapple tidbits in syrup', calPer100: 88),
 
@@ -273,11 +273,11 @@ class FoodLookupService {
     FoodLookupItem(name: 'Snickers bar', calPer100: 488),
     FoodLookupItem(name: 'KitKat', calPer100: 518),
     FoodLookupItem(name: 'M&M\'s milk chocolate', calPer100: 500),
-    FoodLookupItem(name: 'Coca-Cola regular', calPer100: 42),
-    FoodLookupItem(name: 'Pepsi regular', calPer100: 41),
-    FoodLookupItem(name: 'Mountain Dew', calPer100: 45),
-    FoodLookupItem(name: 'Royal Tru-Orange', calPer100: 46),
-    FoodLookupItem(name: 'Sprite regular', calPer100: 42),
+    FoodLookupItem(name: 'Coca-Cola regular', calPer100: 42, carbsPer100: 10.6, fatsPer100: 0, proteinPer100: 0),
+    FoodLookupItem(name: 'Pepsi regular', calPer100: 41, carbsPer100: 10.3, fatsPer100: 0, proteinPer100: 0),
+    FoodLookupItem(name: 'Mountain Dew', calPer100: 45, carbsPer100: 11.3, fatsPer100: 0, proteinPer100: 0),
+    FoodLookupItem(name: 'Royal Tru-Orange', calPer100: 46, carbsPer100: 11.5, fatsPer100: 0, proteinPer100: 0),
+    FoodLookupItem(name: 'Sprite regular', calPer100: 42, carbsPer100: 10.5, fatsPer100: 0, proteinPer100: 0),
 
     // More desserts and sweets
     FoodLookupItem(name: 'Mango float', calPer100: 260),
@@ -301,51 +301,51 @@ class FoodLookupService {
     FoodLookupItem(name: 'Goldilocks polvoron', calPer100: 510),
 
     // General foods kept for broader matching
-    FoodLookupItem(name: 'Brown rice (cooked)', calPer100: 111),
-    FoodLookupItem(name: 'Scrambled eggs', calPer100: 149),
-    FoodLookupItem(name: 'Boiled egg', calPer100: 155),
-    FoodLookupItem(name: 'Fried egg', calPer100: 196),
-    FoodLookupItem(name: 'Chicken breast (skinless)', calPer100: 165),
-    FoodLookupItem(name: 'Chicken thigh', calPer100: 209),
-    FoodLookupItem(name: 'Ground beef (lean)', calPer100: 217),
-    FoodLookupItem(name: 'Salmon', calPer100: 208),
-    FoodLookupItem(name: 'Tuna (canned in water)', calPer100: 116),
-    FoodLookupItem(name: 'Pork loin', calPer100: 242),
-    FoodLookupItem(name: 'Tofu (firm)', calPer100: 144),
-    FoodLookupItem(name: 'Tempeh', calPer100: 192),
-    FoodLookupItem(name: 'Lentils (cooked)', calPer100: 116),
-    FoodLookupItem(name: 'Black beans (cooked)', calPer100: 132),
-    FoodLookupItem(name: 'Chickpeas (cooked)', calPer100: 164),
-    FoodLookupItem(name: 'Oats (dry)', calPer100: 389),
-    FoodLookupItem(name: 'Quinoa (cooked)', calPer100: 120),
-    FoodLookupItem(name: 'Whole wheat bread', calPer100: 247),
-    FoodLookupItem(name: 'White bread', calPer100: 265),
-    FoodLookupItem(name: 'Pasta (cooked)', calPer100: 131),
-    FoodLookupItem(name: 'Sweet potato (baked)', calPer100: 90),
-    FoodLookupItem(name: 'Potato (boiled)', calPer100: 87),
-    FoodLookupItem(name: 'Banana', calPer100: 89),
-    FoodLookupItem(name: 'Apple', calPer100: 52),
-    FoodLookupItem(name: 'Mango', calPer100: 60),
-    FoodLookupItem(name: 'Avocado', calPer100: 160),
-    FoodLookupItem(name: 'Blueberries', calPer100: 57),
-    FoodLookupItem(name: 'Strawberries', calPer100: 32),
-    FoodLookupItem(name: 'Broccoli (steamed)', calPer100: 35),
-    FoodLookupItem(name: 'Carrot', calPer100: 41),
-    FoodLookupItem(name: 'Spinach', calPer100: 23),
-    FoodLookupItem(name: 'Tomato', calPer100: 18),
-    FoodLookupItem(name: 'Cucumber', calPer100: 16),
-    FoodLookupItem(name: 'Onion', calPer100: 40),
-    FoodLookupItem(name: 'Olive oil', calPer100: 884),
-    FoodLookupItem(name: 'Butter', calPer100: 717),
-    FoodLookupItem(name: 'Peanut butter', calPer100: 588),
-    FoodLookupItem(name: 'Almonds', calPer100: 579),
-    FoodLookupItem(name: 'Walnuts', calPer100: 654),
-    FoodLookupItem(name: 'Greek yogurt (plain)', calPer100: 59),
-    FoodLookupItem(name: 'Milk (whole)', calPer100: 61),
-    FoodLookupItem(name: 'Milk (skim)', calPer100: 34),
-    FoodLookupItem(name: 'Cheddar cheese', calPer100: 403),
-    FoodLookupItem(name: 'Cottage cheese', calPer100: 98),
-    FoodLookupItem(name: 'Mozzarella', calPer100: 280),
+    FoodLookupItem(name: 'Brown rice (cooked)', calPer100: 111, carbsPer100: 23, fatsPer100: 0.9, proteinPer100: 2.6),
+    FoodLookupItem(name: 'Scrambled eggs', calPer100: 149, carbsPer100: 1.6, fatsPer100: 11, proteinPer100: 10),
+    FoodLookupItem(name: 'Boiled egg', calPer100: 155, carbsPer100: 1.1, fatsPer100: 10.6, proteinPer100: 12.6),
+    FoodLookupItem(name: 'Fried egg', calPer100: 196, carbsPer100: 0.8, fatsPer100: 14.8, proteinPer100: 13.6),
+    FoodLookupItem(name: 'Chicken breast (skinless)', calPer100: 165, carbsPer100: 0, fatsPer100: 3.6, proteinPer100: 31),
+    FoodLookupItem(name: 'Chicken thigh', calPer100: 209, carbsPer100: 0, fatsPer100: 10.9, proteinPer100: 26),
+    FoodLookupItem(name: 'Ground beef (lean)', calPer100: 217, carbsPer100: 0, fatsPer100: 11.8, proteinPer100: 26.1),
+    FoodLookupItem(name: 'Salmon', calPer100: 208, carbsPer100: 0, fatsPer100: 13.4, proteinPer100: 20.4),
+    FoodLookupItem(name: 'Tuna (canned in water)', calPer100: 116, carbsPer100: 0, fatsPer100: 0.8, proteinPer100: 25.5),
+    FoodLookupItem(name: 'Pork loin', calPer100: 242, carbsPer100: 0, fatsPer100: 13.9, proteinPer100: 27.3),
+    FoodLookupItem(name: 'Tofu (firm)', calPer100: 144, carbsPer100: 2.8, fatsPer100: 8.7, proteinPer100: 17.3),
+    FoodLookupItem(name: 'Tempeh', calPer100: 192, carbsPer100: 7.6, fatsPer100: 10.8, proteinPer100: 20.3),
+    FoodLookupItem(name: 'Lentils (cooked)', calPer100: 116, carbsPer100: 20.1, fatsPer100: 0.4, proteinPer100: 9),
+    FoodLookupItem(name: 'Black beans (cooked)', calPer100: 132, carbsPer100: 23.7, fatsPer100: 0.5, proteinPer100: 8.9),
+    FoodLookupItem(name: 'Chickpeas (cooked)', calPer100: 164, carbsPer100: 27.4, fatsPer100: 2.6, proteinPer100: 8.9),
+    FoodLookupItem(name: 'Oats (dry)', calPer100: 389, carbsPer100: 66.3, fatsPer100: 6.9, proteinPer100: 16.9),
+    FoodLookupItem(name: 'Quinoa (cooked)', calPer100: 120, carbsPer100: 21.3, fatsPer100: 1.9, proteinPer100: 4.4),
+    FoodLookupItem(name: 'Whole wheat bread', calPer100: 247, carbsPer100: 41.3, fatsPer100: 3.4, proteinPer100: 13),
+    FoodLookupItem(name: 'White bread', calPer100: 265, carbsPer100: 49, fatsPer100: 3.2, proteinPer100: 9),
+    FoodLookupItem(name: 'Pasta (cooked)', calPer100: 131, carbsPer100: 25, fatsPer100: 1.1, proteinPer100: 5),
+    FoodLookupItem(name: 'Sweet potato (baked)', calPer100: 90, carbsPer100: 20.7, fatsPer100: 0.2, proteinPer100: 2),
+    FoodLookupItem(name: 'Potato (boiled)', calPer100: 87, carbsPer100: 20.1, fatsPer100: 0.1, proteinPer100: 1.9),
+    FoodLookupItem(name: 'Banana', calPer100: 89, carbsPer100: 22.8, fatsPer100: 0.3, proteinPer100: 1.1),
+    FoodLookupItem(name: 'Apple', calPer100: 52, carbsPer100: 13.8, fatsPer100: 0.2, proteinPer100: 0.3),
+    FoodLookupItem(name: 'Mango', calPer100: 60, carbsPer100: 15, fatsPer100: 0.4, proteinPer100: 0.8),
+    FoodLookupItem(name: 'Avocado', calPer100: 160, carbsPer100: 8.5, fatsPer100: 14.7, proteinPer100: 2),
+    FoodLookupItem(name: 'Blueberries', calPer100: 57, carbsPer100: 14.5, fatsPer100: 0.3, proteinPer100: 0.7),
+    FoodLookupItem(name: 'Strawberries', calPer100: 32, carbsPer100: 7.7, fatsPer100: 0.3, proteinPer100: 0.7),
+    FoodLookupItem(name: 'Broccoli (steamed)', calPer100: 35, carbsPer100: 7.2, fatsPer100: 0.4, proteinPer100: 2.4),
+    FoodLookupItem(name: 'Carrot', calPer100: 41, carbsPer100: 9.6, fatsPer100: 0.2, proteinPer100: 0.9),
+    FoodLookupItem(name: 'Spinach', calPer100: 23, carbsPer100: 3.6, fatsPer100: 0.4, proteinPer100: 2.9),
+    FoodLookupItem(name: 'Tomato', calPer100: 18, carbsPer100: 3.9, fatsPer100: 0.2, proteinPer100: 0.9),
+    FoodLookupItem(name: 'Cucumber', calPer100: 16, carbsPer100: 3.6, fatsPer100: 0.1, proteinPer100: 0.7),
+    FoodLookupItem(name: 'Onion', calPer100: 40, carbsPer100: 9.3, fatsPer100: 0.1, proteinPer100: 1.1),
+    FoodLookupItem(name: 'Olive oil', calPer100: 884, carbsPer100: 0, fatsPer100: 100, proteinPer100: 0),
+    FoodLookupItem(name: 'Butter', calPer100: 717, carbsPer100: 0.1, fatsPer100: 81.1, proteinPer100: 0.9),
+    FoodLookupItem(name: 'Peanut butter', calPer100: 588, carbsPer100: 20, fatsPer100: 50, proteinPer100: 25),
+    FoodLookupItem(name: 'Almonds', calPer100: 579, carbsPer100: 21.6, fatsPer100: 49.9, proteinPer100: 21.2),
+    FoodLookupItem(name: 'Walnuts', calPer100: 654, carbsPer100: 13.7, fatsPer100: 65.2, proteinPer100: 15.2),
+    FoodLookupItem(name: 'Greek yogurt (plain)', calPer100: 59, carbsPer100: 3.6, fatsPer100: 0.4, proteinPer100: 10.2),
+    FoodLookupItem(name: 'Milk (whole)', calPer100: 61, carbsPer100: 4.8, fatsPer100: 3.3, proteinPer100: 3.2),
+    FoodLookupItem(name: 'Milk (skim)', calPer100: 34, carbsPer100: 5, fatsPer100: 0.1, proteinPer100: 3.4),
+    FoodLookupItem(name: 'Cheddar cheese', calPer100: 403, carbsPer100: 1.3, fatsPer100: 33.1, proteinPer100: 24.9),
+    FoodLookupItem(name: 'Cottage cheese', calPer100: 98, carbsPer100: 3.4, fatsPer100: 4.3, proteinPer100: 11.1),
+    FoodLookupItem(name: 'Mozzarella', calPer100: 280, carbsPer100: 3.1, fatsPer100: 17.1, proteinPer100: 27.5),
     FoodLookupItem(name: 'Protein powder', calPer100: 400),
     FoodLookupItem(name: 'Whey isolate', calPer100: 370),
     FoodLookupItem(name: 'Dark chocolate', calPer100: 546),
@@ -355,7 +355,7 @@ class FoodLookupService {
     FoodLookupItem(name: 'Burger patty', calPer100: 295),
     FoodLookupItem(name: 'French fries', calPer100: 312),
     FoodLookupItem(name: 'Sausage', calPer100: 301),
-    FoodLookupItem(name: 'Bacon', calPer100: 541),
+    FoodLookupItem(name: 'Bacon', calPer100: 541, carbsPer100: 1.4, fatsPer100: 41.8, proteinPer100: 37),
   ];
 
   static List<FoodLookupItem> search(String query, {int limit = 12}) {
@@ -364,7 +364,8 @@ class FoodLookupService {
       return const [];
     }
 
-    final q = _normalize(trimmed);
+    final q = _normalize(trimmed).trim();
+    if (q.isEmpty) return const [];
     final aliasMatches = _aliasMatches(q);
     final starts = <FoodLookupItem>[];
     final contains = <FoodLookupItem>[];
@@ -396,8 +397,7 @@ class FoodLookupService {
 
     final targetNames = <String>{};
     for (final entry in _aliases.entries) {
-      if (entry.key.contains(normalizedQuery) ||
-          normalizedQuery.contains(entry.key)) {
+      if (_aliasMatchesQuery(entry.key, normalizedQuery)) {
         targetNames.addAll(entry.value);
       }
     }
@@ -413,6 +413,13 @@ class FoodLookupService {
       }
     }
     return matches;
+  }
+
+  /// Whole words only, so "milk" does not trigger the alias "mi". While the
+  /// user is still typing, the start of a word is enough ("jolli").
+  static bool _aliasMatchesQuery(String alias, String query) {
+    if (' $query '.contains(' $alias ')) return true;
+    return query.length >= 2 && ' $alias'.contains(' $query');
   }
 
   static List<FoodLookupItem> _dedupeByName(List<FoodLookupItem> items) {
@@ -573,11 +580,9 @@ class FoodLookupService {
     _normalize('condensed'): [
       'Angel condensed milk',
       'Alaska condensed milk',
-      'Canned condensed milk',
     ],
     _normalize('evaporated'): [
       'Nestle carnation evaporated milk',
-      'Canned evaporated milk',
     ],
   };
 

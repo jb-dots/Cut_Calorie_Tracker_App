@@ -2,234 +2,251 @@
 
 import 'dart:convert';
 import 'dart:math';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/cloud_data.dart';
 import '../models/food_entry.dart';
 import '../models/user_profile.dart';
+import '../utils/day_key.dart';
 
+/// Local storage. This is the source of truth; the cloud is a backup of it.
+///
+/// Changes are remembered as "unsynced" until they have been uploaded, so a
+/// download never overwrites something the user logged while offline.
 class StorageService {
-  static const _keyLog = 'cutLog';
-  static const _keyDate = 'cutDate';
   static const _keyHistory = 'cutHistoryByDate';
   static const _keyProfile = 'cutProfile';
   static const _keyOnboardingDone = 'cutOnboardingDone';
-  static const _keyDeviceId = 'cutDeviceId';
   static const _keyAuthBypass = 'cutAuthBypass';
+  static const _keyOwner = 'cutDataOwner';
+  static const _keyUnsyncedDays = 'cutUnsyncedDays';
+  static const _keyUnsyncedProfile = 'cutUnsyncedProfile';
+
+  // Written by the first app versions; only read to migrate.
+  static const _keyLegacyLog = 'cutLog';
+  static const _keyLegacyDate = 'cutDate';
 
   final SharedPreferences _prefs;
 
   StorageService(this._prefs);
 
-  /// Returns today's food log.
-  List<FoodEntry> loadLog() {
-    return loadFoodForDate(_todayStr());
-  }
+  // ── Days ──────────────────────────────────────────────────────────────────
 
-  /// Persists the full log to storage.
-  Future<void> saveLog(List<FoodEntry> entries) async {
-    await saveFoodForDate(_todayStr(), entries);
-  }
-
-  /// Clears the log for today.
-  Future<void> clearLog() async {
-    await clearFoodForDate(_todayStr());
-  }
-
-  List<FoodEntry> loadFoodForDate(String dayKey) {
-    final history = _loadHistoryMap();
-    final dayData = history[dayKey];
-    if (dayData is! Map<String, dynamic>) {
-      return [];
-    }
-
-    final rawFood = dayData['food'];
-    if (rawFood is! List<dynamic>) {
-      return [];
-    }
-
-    return rawFood
+  List<FoodEntry> loadFoodForDate(String day) {
+    return (_loadDay(day)['food'] as List)
         .whereType<Map<dynamic, dynamic>>()
-        .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-        .map(FoodEntry.fromJson)
+        .map((e) => FoodEntry.fromJson(Map<String, dynamic>.from(e)))
         .toList();
   }
 
-  Future<void> saveFoodForDate(String dayKey, List<FoodEntry> entries) async {
-    final history = _loadHistoryMap();
-    final normalizedDay = _normalizeDayMap(history[dayKey]);
-    normalizedDay['food'] = entries.map((e) => e.toJson()).toList();
-    history[dayKey] = normalizedDay;
-    await _saveHistoryMap(history);
+  int loadWaterMlForDate(String day) => _loadDay(day)['waterMl'] as int;
 
-    // Keep legacy keys in sync for compatibility with old reads.
-    await _prefs.setString(_keyDate, dayKey);
-    await _prefs.setString(_keyLog, jsonEncode(entries.map((e) => e.toJson()).toList()));
+  Future<void> saveFoodForDate(String day, List<FoodEntry> entries) =>
+      _updateDay(day, 'food', entries.map((e) => e.toJson()).toList());
+
+  Future<void> saveWaterMlForDate(String day, int waterMl) =>
+      _updateDay(day, 'waterMl', max(0, waterMl));
+
+  Map<String, dynamic> _loadDay(String day) =>
+      _normalizeDay(_loadHistory()[day]);
+
+  Future<void> _updateDay(String day, String field, Object value) async {
+    final history = _loadHistory();
+    final unsynced = unsyncedDays()..add(day);
+    history[day] = _normalizeDay(history[day])..[field] = value;
+    await Future.wait([
+      _saveHistory(history),
+      _saveUnsyncedDays(unsynced),
+    ]);
   }
 
-  Future<void> clearFoodForDate(String dayKey) async {
-    final history = _loadHistoryMap();
-    final normalizedDay = _normalizeDayMap(history[dayKey]);
-    normalizedDay['food'] = <Map<String, dynamic>>[];
-    history[dayKey] = normalizedDay;
-    await _saveHistoryMap(history);
-
-    if (dayKey == _todayStr()) {
-      await _prefs.setString(_keyDate, dayKey);
-      await _prefs.setString(_keyLog, '[]');
-    }
-  }
-
-  int loadWaterMlForDate(String dayKey) {
-    final history = _loadHistoryMap();
-    final dayData = history[dayKey];
-    if (dayData is! Map<String, dynamic>) {
-      return 0;
-    }
-
-    final value = dayData['waterMl'];
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    return 0;
-  }
-
-  Future<void> saveWaterMlForDate(String dayKey, int waterMl) async {
-    final history = _loadHistoryMap();
-    final normalizedDay = _normalizeDayMap(history[dayKey]);
-    normalizedDay['waterMl'] = waterMl < 0 ? 0 : waterMl;
-    history[dayKey] = normalizedDay;
-    await _saveHistoryMap(history);
-  }
-
-  Future<void> clearDayData(String dayKey) async {
-    final history = _loadHistoryMap();
-    history[dayKey] = {
-      'food': <Map<String, dynamic>>[],
-      'waterMl': 0,
-    };
-    await _saveHistoryMap(history);
-
-    if (dayKey == _todayStr()) {
-      await _prefs.setString(_keyDate, dayKey);
-      await _prefs.setString(_keyLog, '[]');
-    }
-  }
-
-  Map<String, dynamic> _loadHistoryMap() {
+  Map<String, dynamic> _loadHistory() {
     _migrateLegacyIfNeeded();
-    final raw = _prefs.getString(_keyHistory);
-    if (raw == null || raw.isEmpty) {
-      return <String, dynamic>{};
-    }
-
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) {
-        return decoded;
-      }
+      final decoded = jsonDecode(_prefs.getString(_keyHistory) ?? '{}');
+      if (decoded is Map<String, dynamic>) return decoded;
     } catch (_) {
-      // Fallback below.
+      // Unreadable history: start over below.
     }
     return <String, dynamic>{};
   }
 
-  Future<void> _saveHistoryMap(Map<String, dynamic> history) async {
-    await _prefs.setString(_keyHistory, jsonEncode(history));
-  }
+  Future<void> _saveHistory(Map<String, dynamic> history) =>
+      _prefs.setString(_keyHistory, jsonEncode(history));
 
   void _migrateLegacyIfNeeded() {
     if (_prefs.containsKey(_keyHistory)) return;
 
-    final rawLog = _prefs.getString(_keyLog);
-    if (rawLog == null || rawLog.isEmpty) {
-      _prefs.setString(_keyHistory, '{}');
-      return;
-    }
-
-    final dayKey = _prefs.getString(_keyDate) ?? _todayStr();
-    final migrated = <String, dynamic>{};
-    List<dynamic> list;
-
+    final history = <String, dynamic>{};
     try {
-      final parsed = jsonDecode(rawLog);
-      if (parsed is List<dynamic>) {
-        list = parsed;
-      } else {
-        list = const [];
+      final log = jsonDecode(_prefs.getString(_keyLegacyLog) ?? '[]');
+      if (log is List && log.isNotEmpty) {
+        final day = _prefs.getString(_keyLegacyDate) ?? dayKey(DateTime.now());
+        history[day] = {'food': log, 'waterMl': 0};
       }
     } catch (_) {
-      list = const [];
+      // Nothing usable to migrate.
     }
-
-    migrated[dayKey] = {
-      'food': list,
-      'waterMl': 0,
-    };
-
-    _prefs.setString(_keyHistory, jsonEncode(migrated));
+    _prefs.setString(_keyHistory, jsonEncode(history));
   }
 
-  Map<String, dynamic> _normalizeDayMap(dynamic raw) {
-    if (raw is Map<String, dynamic>) {
-      final food = raw['food'];
-      final water = raw['waterMl'];
-      return {
-        'food': food is List ? food : <Map<String, dynamic>>[],
-        'waterMl': water is num ? water.toInt() : 0,
-      };
-    }
+  static Map<String, dynamic> _normalizeDay(dynamic raw) {
+    final food = raw is Map ? raw['food'] : null;
+    final water = raw is Map ? raw['waterMl'] : null;
     return {
-      'food': <Map<String, dynamic>>[],
-      'waterMl': 0,
+      'food': food is List ? food : <dynamic>[],
+      'waterMl': water is num ? water.toInt() : 0,
     };
   }
+
+  // ── Profile and flags ─────────────────────────────────────────────────────
+
+  bool get hasProfile => _prefs.containsKey(_keyProfile);
 
   UserProfile loadProfile(UserProfile fallback) {
     final raw = _prefs.getString(_keyProfile);
-    if (raw == null || raw.isEmpty) {
-      return fallback;
-    }
+    if (raw == null || raw.isEmpty) return fallback;
 
     try {
-      final data = jsonDecode(raw) as Map<String, dynamic>;
-      return UserProfile.fromJson(data);
+      return UserProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
     } catch (_) {
       return fallback;
     }
   }
 
-  Future<void> saveProfile(UserProfile profile) async {
-    await _prefs.setString(_keyProfile, jsonEncode(profile.toJson()));
+  Future<void> saveProfile(UserProfile profile) => _writeProfile(profile, true);
+
+  Future<void> _writeProfile(UserProfile profile, bool unsynced) async {
+    await Future.wait([
+      _prefs.setString(_keyProfile, jsonEncode(profile.toJson())),
+      _prefs.setBool(_keyUnsyncedProfile, unsynced),
+    ]);
   }
 
-  bool isOnboardingComplete() {
-    return _prefs.getBool(_keyOnboardingDone) ?? false;
+  bool isOnboardingComplete() => _prefs.getBool(_keyOnboardingDone) ?? false;
+
+  Future<void> saveOnboardingComplete(bool isComplete) =>
+      _prefs.setBool(_keyOnboardingDone, isComplete);
+
+  bool isAuthBypassed() => _prefs.getBool(_keyAuthBypass) ?? false;
+
+  Future<void> saveAuthBypass(bool bypassed) =>
+      _prefs.setBool(_keyAuthBypass, bypassed);
+
+  // ── Account ───────────────────────────────────────────────────────────────
+
+  /// Account the local data belongs to, or null for a guest.
+  String? get owner => _prefs.getString(_keyOwner);
+
+  Future<void> saveOwner(String userId) => _prefs.setString(_keyOwner, userId);
+
+  /// Removes everything belonging to the current user from this device.
+  Future<void> clearUserData() async {
+    await Future.wait([
+      _prefs.remove(_keyOwner),
+      _prefs.remove(_keyProfile),
+      _prefs.remove(_keyLegacyLog),
+      _prefs.remove(_keyLegacyDate),
+      _prefs.setString(_keyHistory, '{}'),
+      _prefs.setBool(_keyUnsyncedProfile, false),
+      _saveUnsyncedDays({}),
+    ]);
   }
 
-  Future<void> saveOnboardingComplete(bool isComplete) async {
-    await _prefs.setBool(_keyOnboardingDone, isComplete);
+  // ── Sync ──────────────────────────────────────────────────────────────────
+
+  /// Days not uploaded yet. Data from before this was tracked counts as
+  /// unsynced, so that existing history gets backed up too.
+  Set<String> unsyncedDays() =>
+      (_prefs.getStringList(_keyUnsyncedDays) ?? _loadHistory().keys).toSet();
+
+  bool get isProfileUnsynced => _prefs.getBool(_keyUnsyncedProfile) ?? false;
+
+  bool get hasUnsyncedChanges =>
+      isProfileUnsynced || unsyncedDays().isNotEmpty;
+
+  Future<void> _saveUnsyncedDays(Set<String> days) =>
+      _prefs.setStringList(_keyUnsyncedDays, days.toList());
+
+  Map<String, Map<String, dynamic>> loadUnsyncedDays() {
+    final history = _loadHistory();
+    return {
+      for (final day in unsyncedDays()) day: _normalizeDay(history[day]),
+    };
   }
 
-  bool isAuthBypassed() {
-    return _prefs.getBool(_keyAuthBypass) ?? false;
+  /// Marks an upload as done, except for anything edited while it was running.
+  Future<void> markSynced({
+    required Map<String, Map<String, dynamic>> days,
+    UserProfile? profile,
+  }) async {
+    final history = _loadHistory();
+    final unsynced = unsyncedDays()
+      ..removeWhere((day) =>
+          days.containsKey(day) &&
+          jsonEncode(days[day]) == jsonEncode(_normalizeDay(history[day])));
+    final profileSynced = profile != null &&
+        jsonEncode(profile.toJson()) == _prefs.getString(_keyProfile);
+
+    await Future.wait([
+      _saveUnsyncedDays(unsynced),
+      if (profileSynced) _prefs.setBool(_keyUnsyncedProfile, false),
+    ]);
   }
 
-  Future<void> saveAuthBypass(bool bypassed) async {
-    await _prefs.setBool(_keyAuthBypass, bypassed);
-  }
+  /// Brings downloaded data into local storage.
+  ///
+  /// Unsynced local days win over the cloud. When [adopting] guest data into
+  /// an account, days found in both are combined instead, and the account's
+  /// profile wins.
+  Future<void> mergeCloud(CloudData cloud, {required bool adopting}) async {
+    final history = _loadHistory();
+    final unsynced = unsyncedDays();
 
-  Future<String> getOrCreateDeviceId() async {
-    final existing = _prefs.getString(_keyDeviceId);
-    if (existing != null && existing.isNotEmpty) {
-      return existing;
+    for (final MapEntry(key: day, value: remote) in cloud.days.entries) {
+      if (!history.containsKey(day) || !unsynced.contains(day)) {
+        history[day] = _normalizeDay(remote);
+      } else if (adopting) {
+        history[day] = _combineDays(remote, history[day]);
+      }
     }
 
-    final generated =
-        'cut_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(1 << 20)}';
-    await _prefs.setString(_keyDeviceId, generated);
-    return generated;
+    final legacyDay = cloud.legacyDay;
+    if (legacyDay != null &&
+        cloud.legacyLog.isNotEmpty &&
+        !cloud.days.containsKey(legacyDay) &&
+        !history.containsKey(legacyDay)) {
+      history[legacyDay] = _normalizeDay({'food': cloud.legacyLog});
+      unsynced.add(legacyDay);
+    }
+
+    final profile = cloud.profile;
+    await Future.wait([
+      _saveHistory(history),
+      _saveUnsyncedDays(unsynced),
+      if (profile != null && (adopting || !isProfileUnsynced))
+        _writeProfile(profile, false)
+      else if (profile == null && hasProfile)
+        _prefs.setBool(_keyUnsyncedProfile, true),
+    ]);
   }
 
-  String _todayStr() {
-    final now = DateTime.now();
-    return '${now.year}-${now.month}-${now.day}';
+  static Map<String, dynamic> _combineDays(dynamic remote, dynamic local) {
+    final a = _normalizeDay(remote);
+    final b = _normalizeDay(local);
+    final remoteFood = a['food'] as List;
+    final remoteIds = {
+      for (final entry in remoteFood.whereType<Map>()) entry['id'],
+    };
+    return {
+      'food': [
+        ...remoteFood,
+        ...(b['food'] as List)
+            .whereType<Map>()
+            .where((entry) => !remoteIds.contains(entry['id'])),
+      ],
+      'waterMl': max(a['waterMl'] as int, b['waterMl'] as int),
+    };
   }
 }

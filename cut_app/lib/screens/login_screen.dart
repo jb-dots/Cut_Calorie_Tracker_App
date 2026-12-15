@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 
-import '../providers/calorie_provider.dart';
+import '../providers/account_provider.dart';
+import '../widgets/labeled_field.dart';
+import '../theme/app_colors.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -28,35 +29,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
-  Future<void> _finishAuth(String? uid) async {
-    final sync = ref.read(cloudSyncServiceProvider);
-    if (sync != null) {
-      final pulled = await sync.pullUserDataToLocal(userId: uid);
-      if (!pulled) {
-        final profile = ref.read(userProfileProvider);
-        final log = ref.read(foodLogProvider);
-        await sync.syncUserData(
-          profile: profile,
-          log: log,
-          userId: uid,
-        );
-      }
-    }
-
-    ref.invalidate(userProfileProvider);
-    ref.invalidate(foodLogProvider);
-    ref.read(syncStatusProvider.notifier).state = SyncStatus.synced;
-    await ref.read(authBypassProvider.notifier).setBypassed(false);
-  }
-
-  Future<void> _continueAsGuest() async {
-    await ref.read(authBypassProvider.notifier).setBypassed(true);
-  }
-
   Future<void> _signInWithEmail() async {
-    final auth = ref.read(firebaseAuthProvider);
-    if (auth == null || _busy) return;
-
     final email = _emailController.text.trim();
     final password = _passwordController.text;
     if (email.isEmpty || password.length < 6) {
@@ -68,91 +41,57 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return;
     }
 
+    await _run(() => ref
+        .read(accountProvider.notifier)
+        .signInWithEmail(email, password, register: _isRegister));
+  }
+
+  Future<void> _signInWithGoogle() =>
+      _run(ref.read(accountProvider.notifier).signInWithGoogle);
+
+  Future<void> _run(Future<void> Function() signIn) async {
+    if (_busy) return;
+    // Signing in replaces this screen, so get the messenger up front.
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
-      UserCredential cred;
-      if (_isRegister) {
-        cred = await auth.createUserWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
-      } else {
-        cred = await auth.signInWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
-      }
-      await _finishAuth(cred.user?.uid);
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message ?? 'Authentication failed.')),
-      );
+      await signIn();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(_errorMessage(e))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _signInWithGoogle() async {
-    final auth = ref.read(firebaseAuthProvider);
-    if (auth == null || _busy) return;
-
-    setState(() => _busy = true);
-    try {
-      final googleSignIn = GoogleSignIn();
-      final account = await googleSignIn.signIn();
-      if (account == null) return;
-
-      final authData = await account.authentication;
-      final credential = GoogleAuthProvider.credential(
-        accessToken: authData.accessToken,
-        idToken: authData.idToken,
-      );
-
-      final cred = await auth.signInWithCredential(credential);
-      await _finishAuth(cred.user?.uid);
-    } on PlatformException catch (e) {
-      if (!mounted) return;
-
-      final raw = '${e.code} ${e.message ?? ''}'.toLowerCase();
-      final misconfigured = raw.contains('developer_error') ||
-          raw.contains('apiexception: 10') ||
-          raw.contains('sign_in_failed');
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            misconfigured
-                ? 'Google sign-in is not configured. Add SHA-1/SHA-256 in Firebase and download a fresh google-services.json.'
-                : (e.message ?? 'Google sign-in failed. Try again.'),
-          ),
-        ),
-      );
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message ?? 'Google sign-in failed.')),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Google sign-in failed. Try email login.')),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  String _errorMessage(Object error) {
+    switch (error) {
+      case AccountLoadException():
+        return 'Could not load your account data. Check your internet and try again.';
+      case FirebaseAuthException(:final message):
+        return message ?? 'Sign-in failed. Try again.';
+      case PlatformException(:final code, :final message):
+        final raw = '$code ${message ?? ''}'.toLowerCase();
+        final misconfigured = raw.contains('developer_error') ||
+            raw.contains('apiexception: 10') ||
+            raw.contains('sign_in_failed');
+        return misconfigured
+            ? 'Google sign-in is not configured. Add SHA-1/SHA-256 in Firebase and download a fresh google-services.json.'
+            : (message ?? 'Google sign-in failed. Try again.');
+      default:
+        return 'Sign-in failed on this device. Try email sign-in.';
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFFC8F135);
-    const text = Color(0xFFF0F0F0);
-    const muted = Color(0xFF777777);
-    const card = Color(0xFF171717);
-    const border = Color(0xFF2A2A2A);
+    const accent = AppColors.accent;
+    const text = AppColors.text;
+    const muted = AppColors.muted;
+    const card = AppColors.surface;
+    const border = AppColors.border;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E0E0E),
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 34, 20, 24),
@@ -232,14 +171,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
                       style: const TextStyle(color: text),
-                      decoration: _input('Email'),
+                      decoration: appInputDecoration('Email'),
                     ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: _passwordController,
                       obscureText: true,
                       style: const TextStyle(color: text),
-                      decoration: _input('Password'),
+                      decoration: appInputDecoration('Password'),
                     ),
                     const SizedBox(height: 14),
                     SizedBox(
@@ -248,7 +187,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         onPressed: _busy ? null : _signInWithEmail,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: accent,
-                          foregroundColor: const Color(0xFF0E0E0E),
+                          foregroundColor: AppColors.background,
                           minimumSize: const Size.fromHeight(46),
                         ),
                         child: _busy
@@ -289,7 +228,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     SizedBox(
                       width: double.infinity,
                       child: TextButton(
-                        onPressed: _busy ? null : _continueAsGuest,
+                        onPressed: _busy
+                            ? null
+                            : ref.read(accountProvider.notifier).continueAsGuest,
                         child: const Text('Continue as guest'),
                       ),
                     ),
@@ -299,27 +240,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  InputDecoration _input(String hint) {
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: const TextStyle(color: Color(0xFF777777)),
-      filled: true,
-      fillColor: const Color(0xFF1E1E1E),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFC8F135)),
       ),
     );
   }

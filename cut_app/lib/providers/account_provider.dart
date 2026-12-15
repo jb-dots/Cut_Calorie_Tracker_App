@@ -1,0 +1,232 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+
+import '../models/cloud_data.dart';
+import '../services/cloud_sync_service.dart';
+import 'calorie_provider.dart';
+
+const _cloudTimeout = Duration(seconds: 15);
+
+final firebaseReadyProvider = Provider<bool>((ref) => false);
+
+final firebaseAuthProvider = Provider<FirebaseAuth?>((ref) {
+  if (!ref.watch(firebaseReadyProvider)) return null;
+  return FirebaseAuth.instance;
+});
+
+final authStateChangesProvider = StreamProvider<User?>((ref) {
+  final auth = ref.watch(firebaseAuthProvider);
+  if (auth == null) return const Stream.empty();
+  return auth.authStateChanges();
+});
+
+final cloudSyncServiceProvider = Provider<CloudSyncService?>((ref) {
+  if (!ref.watch(firebaseReadyProvider)) return null;
+  return CloudSyncService(FirebaseFirestore.instance);
+});
+
+// ---------------------------------------------------------------------------
+// Sync — runs in the background; the UI never waits for it
+// ---------------------------------------------------------------------------
+
+enum SyncStatus { idle, syncing, synced, failed }
+
+class SyncNotifier extends Notifier<SyncStatus> {
+  Future<bool>? _running;
+  bool _pending = false;
+
+  @override
+  SyncStatus build() => SyncStatus.idle;
+
+  /// Uploads unsynced changes without making the caller wait.
+  void request() => unawaited(push());
+
+  /// Uploads unsynced changes. Returns false if something is not backed up.
+  Future<bool> push() {
+    _pending = true;
+    return _running ??= _pushPending().whenComplete(() => _running = null);
+  }
+
+  Future<bool> _pushPending() async {
+    var ok = true;
+    while (_pending && ok) {
+      _pending = false;
+      ok = await _pushOnce();
+    }
+    return ok;
+  }
+
+  Future<bool> _pushOnce() async {
+    final cloud = ref.read(cloudSyncServiceProvider);
+    final userId = ref.read(accountProvider);
+    // Guests stay on the device.
+    if (cloud == null || userId == null) return true;
+
+    final storage = ref.read(storageServiceProvider);
+    if (!storage.hasUnsyncedChanges) return true;
+
+    final days = storage.loadUnsyncedDays();
+    final profile = storage.isProfileUnsynced
+        ? storage.loadProfile(kDefaultUserProfile)
+        : null;
+
+    state = SyncStatus.syncing;
+    try {
+      // Offline, Firestore never reports back, hence the timeout.
+      await cloud
+          .push(userId, profile: profile, days: days)
+          .timeout(_cloudTimeout);
+      if (ref.read(accountProvider) == userId) {
+        await storage.markSynced(days: days, profile: profile);
+      }
+      state = SyncStatus.synced;
+      return true;
+    } catch (_) {
+      state = SyncStatus.failed;
+      return false;
+    }
+  }
+
+  /// Downloads changes made on other devices, then uploads local ones.
+  Future<void> pull() async {
+    final cloud = ref.read(cloudSyncServiceProvider);
+    final userId = ref.read(accountProvider);
+    if (cloud == null || userId == null) return;
+
+    try {
+      final data = await cloud.fetch(userId).timeout(_cloudTimeout);
+      if (ref.read(accountProvider) != userId) return;
+      await ref
+          .read(storageServiceProvider)
+          .mergeCloud(data ?? const CloudData(), adopting: false);
+      _reloadLocalData(ref);
+      state = SyncStatus.synced;
+    } catch (_) {
+      state = SyncStatus.failed;
+      return;
+    }
+    await push();
+  }
+}
+
+final syncProvider =
+    NotifierProvider<SyncNotifier, SyncStatus>(SyncNotifier.new);
+
+void _reloadLocalData(Ref ref) {
+  ref.invalidate(userProfileProvider);
+  ref.invalidate(foodLogProvider);
+  ref.invalidate(waterIntakeProvider);
+}
+
+// ---------------------------------------------------------------------------
+// Account — the user id that owns the data on this device (null = guest)
+// ---------------------------------------------------------------------------
+
+class AccountLoadException implements Exception {}
+
+class AccountNotifier extends Notifier<String?> {
+  @override
+  String? build() => ref.read(storageServiceProvider).owner;
+
+  Future<void> signInWithEmail(
+    String email,
+    String password, {
+    required bool register,
+  }) async {
+    final auth = ref.read(firebaseAuthProvider)!;
+    final credential = register
+        ? await auth.createUserWithEmailAndPassword(
+            email: email, password: password)
+        : await auth.signInWithEmailAndPassword(
+            email: email, password: password);
+    await _connectOrSignOut(auth, credential);
+  }
+
+  /// Does nothing if the user closes the Google account picker.
+  Future<void> signInWithGoogle() async {
+    final auth = ref.read(firebaseAuthProvider)!;
+    final account = await GoogleSignIn().signIn();
+    if (account == null) return;
+
+    final tokens = await account.authentication;
+    final credential = await auth.signInWithCredential(
+      GoogleAuthProvider.credential(
+        accessToken: tokens.accessToken,
+        idToken: tokens.idToken,
+      ),
+    );
+    await _connectOrSignOut(auth, credential);
+  }
+
+  Future<void> _connectOrSignOut(
+      FirebaseAuth auth, UserCredential credential) async {
+    try {
+      await connect(credential.user!.uid);
+    } catch (_) {
+      await auth.signOut();
+      throw AccountLoadException();
+    }
+  }
+
+  /// Links this device to [userId]: guest data joins the account, while data
+  /// left by a different account is removed first.
+  Future<void> connect(String userId) async {
+    final storage = ref.read(storageServiceProvider);
+    final data = await ref
+        .read(cloudSyncServiceProvider)!
+        .fetch(userId)
+        .timeout(_cloudTimeout);
+
+    final previous = storage.owner;
+    if (previous != null && previous != userId) await storage.clearUserData();
+    await storage.mergeCloud(
+      data ?? const CloudData(),
+      adopting: previous != userId,
+    );
+    await storage.saveOwner(userId);
+
+    _reloadLocalData(ref);
+    // A brand-new account without a profile still has to do the setup.
+    await ref
+        .read(onboardingCompleteProvider.notifier)
+        .setCompleted(storage.hasProfile);
+    await ref.read(authBypassProvider.notifier).setBypassed(false);
+    state = userId;
+    ref.read(syncProvider.notifier).request();
+  }
+
+  Future<void> signOut() async {
+    await ref.read(firebaseAuthProvider)?.signOut();
+    try {
+      // Otherwise Google silently picks the same account next time.
+      await GoogleSignIn().signOut();
+    } catch (_) {
+      // Not available on every platform.
+    }
+    await _clear();
+    await ref.read(authBypassProvider.notifier).setBypassed(false);
+  }
+
+  Future<void> continueAsGuest() async {
+    final storage = ref.read(storageServiceProvider);
+    if (storage.owner != null) await _clear();
+    await ref.read(authBypassProvider.notifier).setBypassed(true);
+    if (!storage.hasProfile) {
+      await ref.read(onboardingCompleteProvider.notifier).setCompleted(false);
+    }
+  }
+
+  Future<void> _clear() async {
+    await ref.read(storageServiceProvider).clearUserData();
+    state = null;
+    _reloadLocalData(ref);
+    ref.invalidate(syncProvider);
+  }
+}
+
+final accountProvider =
+    NotifierProvider<AccountNotifier, String?>(AccountNotifier.new);

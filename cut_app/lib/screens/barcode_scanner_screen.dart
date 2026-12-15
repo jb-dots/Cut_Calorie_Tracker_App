@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import '../theme/app_colors.dart';
 
 class BarcodeScannerScreen extends StatefulWidget {
   const BarcodeScannerScreen({super.key});
@@ -38,14 +39,14 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFFC8F135);
-    const text = Color(0xFFF0F0F0);
-    const muted = Color(0xFF777777);
+    const accent = AppColors.accent;
+    const text = AppColors.text;
+    const muted = AppColors.muted;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E0E0E),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0E0E0E),
+        backgroundColor: AppColors.background,
         foregroundColor: text,
         title: const Text('Scan barcode'),
       ),
@@ -91,9 +92,9 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF171717),
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF2A2A2A)),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: const Text(
                   'Camera scanning is available on Android, iOS, and Web. You can still paste the barcode below.',
@@ -109,14 +110,14 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                 hintText: 'Enter barcode manually',
                 hintStyle: const TextStyle(color: muted),
                 filled: true,
-                fillColor: const Color(0xFF171717),
+                fillColor: AppColors.surface,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
+                  borderSide: const BorderSide(color: AppColors.border),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
+                  borderSide: const BorderSide(color: AppColors.border),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -132,7 +133,7 @@ class _BarcodeScannerScreenState extends State<BarcodeScannerScreen> {
                 onPressed: () => _returnBarcode(_manualController.text),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: accent,
-                  foregroundColor: const Color(0xFF0E0E0E),
+                  foregroundColor: AppColors.background,
                   minimumSize: const Size.fromHeight(44),
                 ),
                 child: const Text('Use barcode'),

@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../providers/calorie_provider.dart';
+import '../utils/day_key.dart';
 import '../widgets/calorie_ring.dart';
 import '../widgets/food_log_item.dart';
 import 'add_food_screen.dart';
+import '../theme/app_colors.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   final bool showAddFab;
@@ -27,70 +29,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _isResetting = false;
   bool _showSkeleton = true;
   Timer? _skeletonTimer;
-  Timer? _midnightTimer;
-  late DateTime _selectedDate;
+
+  /// Past day being viewed, or null for today.
+  DateTime? _historyDate;
 
   @override
   void initState() {
     super.initState();
-    _selectedDate = _normalizeDate(DateTime.now());
     _skeletonTimer = Timer(const Duration(milliseconds: 550), () {
       if (!mounted) return;
       setState(() => _showSkeleton = false);
     });
-    _scheduleMidnightRefresh();
   }
 
   @override
   void dispose() {
     _skeletonTimer?.cancel();
-    _midnightTimer?.cancel();
     super.dispose();
   }
 
-  DateTime _normalizeDate(DateTime value) {
-    return DateTime(value.year, value.month, value.day);
-  }
-
-  bool _isViewingToday() {
-    return _normalizeDate(_selectedDate) == _normalizeDate(DateTime.now());
-  }
-
-  String _dayKey(DateTime value) {
-    final d = _normalizeDate(value);
-    return '${d.year}-${d.month}-${d.day}';
-  }
-
-  void _scheduleMidnightRefresh() {
-    _midnightTimer?.cancel();
-    final now = DateTime.now();
-    final nextMidnight = DateTime(now.year, now.month, now.day + 1);
-    final delay = nextMidnight.difference(now) + const Duration(seconds: 1);
-
-    _midnightTimer = Timer(delay, () {
-      if (!mounted) return;
-
-      if (_isViewingToday()) {
-        setState(() {
-          _selectedDate = _normalizeDate(DateTime.now());
-        });
-      }
-
-      ref.invalidate(foodLogProvider);
-      ref.invalidate(waterIntakeProvider);
-      _scheduleMidnightRefresh();
-    });
-  }
-
   Future<void> _pickHistoryDate() async {
+    final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
+      initialDate: _historyDate ?? now,
       firstDate: DateTime(2020, 1, 1),
-      lastDate: DateTime.now(),
+      lastDate: now,
     );
     if (picked == null || !mounted) return;
-    setState(() => _selectedDate = _normalizeDate(picked));
+    setState(() {
+      _historyDate = dayKey(picked) == dayKey(DateTime.now()) ? null : picked;
+    });
   }
 
   @override
@@ -101,8 +70,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final waterGoalMl = ref.watch(waterGoalMlProvider);
     final storage = ref.read(storageServiceProvider);
 
-    final isViewingToday = _isViewingToday();
-    final selectedDayKey = _dayKey(_selectedDate);
+    // Rebuilds at midnight, so the date shown stays correct.
+    ref.watch(currentDayProvider);
+    final isViewingToday = _historyDate == null;
+    final selectedDate = _historyDate ?? DateTime.now();
+    final selectedDayKey = dayKey(selectedDate);
     final displayedLog = isViewingToday
       ? todayLog
       : storage.loadFoodForDate(selectedDayKey);
@@ -121,15 +93,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final waterProgress = (displayedWaterMl / waterGoalMl).clamp(0.0, 1.0);
     final waterRemaining = (waterGoalMl - displayedWaterMl).clamp(0, 1000000);
 
-    final selectedDayLabel = DateFormat('EEE, MMM d').format(_selectedDate);
-    const accent = Color(0xFFC8F135);
-    const overColor = Color(0xFFFF4D4D);
-    const surface = Color(0xFF171717);
-    const border = Color(0xFF2A2A2A);
-    const muted = Color(0xFF777777);
+    final selectedDayLabel = DateFormat('EEE, MMM d').format(selectedDate);
+    const accent = AppColors.accent;
+    const overColor = AppColors.danger;
+    const surface = AppColors.surface;
+    const border = AppColors.border;
+    const muted = AppColors.muted;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E0E0E),
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 24, 16, 100),
@@ -192,7 +164,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   final dateChip = Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF1E1E1E),
+                      color: AppColors.card,
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: border),
                     ),
@@ -245,7 +217,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       child: Text(
                         isViewingToday
                             ? 'Tracking today'
-                            : 'Viewing history for ${DateFormat('MMM d, y').format(_selectedDate)}',
+                            : 'Viewing history for ${DateFormat('MMM d, y').format(selectedDate)}',
                         style: const TextStyle(color: muted, fontSize: 12),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -265,7 +237,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       const SizedBox(width: 8),
                       TextButton(
                         onPressed: () {
-                          setState(() => _selectedDate = _normalizeDate(DateTime.now()));
+                          setState(() => _historyDate = null);
                         },
                         child: const Text('TODAY'),
                       ),
@@ -406,8 +378,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       child: LinearProgressIndicator(
                         value: waterProgress,
                         minHeight: 10,
-                        backgroundColor: const Color(0xFF2A2A2A),
-                        color: const Color(0xFF69D2FF),
+                        backgroundColor: AppColors.border,
+                        color: AppColors.water,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -426,7 +398,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ? () => ref.read(waterIntakeProvider.notifier).remove(250)
                                 : null,
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFF69D2FF),
+                              foregroundColor: AppColors.water,
                               side: const BorderSide(color: Color(0xFF254E60)),
                             ),
                             child: const Text('-250 ml'),
@@ -439,8 +411,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ? () => ref.read(waterIntakeProvider.notifier).add(250)
                                 : null,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF69D2FF),
-                              foregroundColor: const Color(0xFF0E0E0E),
+                              backgroundColor: AppColors.water,
+                              foregroundColor: AppColors.background,
                             ),
                             child: const Text('+250 ml'),
                           ),
@@ -458,7 +430,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: Text(
                   isViewingToday
                       ? "TODAY'S LOG"
-                      : "LOG • ${DateFormat('MMM d, y').format(_selectedDate)}",
+                      : "LOG • ${DateFormat('MMM d, y').format(selectedDate)}",
                   style: const TextStyle(
                     fontSize: 11,
                     color: muted,
@@ -511,7 +483,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     onPressed: _isResetting ? null : () => _confirmReset(context),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFFF685E),
-                      foregroundColor: const Color(0xFF0E0E0E),
+                      foregroundColor: AppColors.background,
                       disabledBackgroundColor: const Color(0xFF55302D),
                       padding: const EdgeInsets.symmetric(vertical: 13),
                       shape: RoundedRectangleBorder(
@@ -525,7 +497,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Color(0xFF0E0E0E),
+                              color: AppColors.background,
                             ),
                           )
                         : const Text('RESET TODAY'),
@@ -544,7 +516,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 MaterialPageRoute(builder: (_) => const AddFoodScreen()),
               ),
               backgroundColor: accent,
-              foregroundColor: const Color(0xFF0E0E0E),
+              foregroundColor: AppColors.background,
               label: const Text(
                 '+ ADD FOOD',
                 style: TextStyle(
@@ -574,16 +546,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
+        backgroundColor: AppColors.card,
         title: const Text('Reset today?',
-            style: TextStyle(color: Color(0xFFF0F0F0))),
+            style: TextStyle(color: AppColors.text)),
         content: const Text('This will clear all food entries and water intake for today.',
-            style: TextStyle(color: Color(0xFF777777))),
+            style: TextStyle(color: AppColors.muted)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel',
-                style: TextStyle(color: Color(0xFF777777))),
+                style: TextStyle(color: AppColors.muted)),
           ),
           TextButton(
             onPressed: () async {
@@ -599,7 +571,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               }
             },
             child: const Text('Reset',
-                style: TextStyle(color: Color(0xFFFF4D4D))),
+                style: TextStyle(color: AppColors.danger)),
           ),
         ],
       ),
@@ -627,7 +599,7 @@ class _StatRow extends StatelessWidget {
         Expanded(
           child: Text(
             label,
-            style: const TextStyle(color: Color(0xFF777777), fontSize: 13),
+            style: const TextStyle(color: AppColors.muted, fontSize: 13),
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -638,7 +610,7 @@ class _StatRow extends StatelessWidget {
             textAlign: TextAlign.right,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: valueColor ?? const Color(0xFFF0F0F0),
+              color: valueColor ?? AppColors.text,
               fontSize: 13,
               fontWeight: FontWeight.w500,
             ),
@@ -658,9 +630,9 @@ class _LogSkeletonItem extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E1E1E),
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF2A2A2A)),
+        border: Border.all(color: AppColors.border),
       ),
       child: const Row(
         children: [
@@ -702,7 +674,7 @@ class _SkeletonBox extends StatelessWidget {
           width: width,
           height: height,
           decoration: BoxDecoration(
-            color: Color.lerp(const Color(0xFF2A2A2A), const Color(0xFF3A3A3A), value),
+            color: Color.lerp(AppColors.border, const Color(0xFF3A3A3A), value),
             borderRadius: BorderRadius.circular(8),
           ),
         );

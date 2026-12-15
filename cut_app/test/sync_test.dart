@@ -1,0 +1,183 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cut/providers/account_provider.dart';
+import 'package:cut/providers/calorie_provider.dart';
+import 'package:cut/services/cloud_sync_service.dart';
+import 'package:cut/services/storage_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late DateTime now;
+  late FakeCloud cloud;
+
+  Future<ProviderContainer> device([Map<String, Object> saved = const {}]) async {
+    SharedPreferences.setMockInitialValues(saved);
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(overrides: [
+      sharedPrefsProvider.overrideWithValue(prefs),
+      cloudSyncServiceProvider.overrideWithValue(cloud),
+      clockProvider.overrideWithValue(() => now),
+    ]);
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  List<int> logIds(ProviderContainer c) =>
+      c.read(foodLogProvider).map((e) => e.id).toList();
+  Future<void> addFood(ProviderContainer c, int id) =>
+      c.read(foodLogProvider.notifier).add(food(id));
+  Future<void> connect(ProviderContainer c, String uid) async {
+    await c.read(accountProvider.notifier).connect(uid);
+    await c.read(syncProvider.notifier).push();
+  }
+
+  setUp(() {
+    now = DateTime(2026, 3, 9, 23, 59);
+    cloud = FakeCloud();
+  });
+
+  group('day change', () {
+    test('an entry added after midnight does not bring yesterday along',
+        () async {
+      final c = await device();
+      await addFood(c, 1);
+      await c.read(waterIntakeProvider.notifier).add(250);
+
+      now = DateTime(2026, 3, 10, 0, 1);
+      await addFood(c, 2);
+
+      expect(logIds(c), [2]);
+      expect(c.read(waterIntakeProvider), 0);
+      final storage = c.read(storageServiceProvider);
+      expect(storage.loadFoodForDate('2026-3-9').single.id, 1);
+      expect(storage.loadFoodForDate('2026-3-10').single.id, 2);
+    });
+
+    test("yesterday's cloud log stays on yesterday", () async {
+      final c = await device();
+      await connect(c, 'ana');
+      await addFood(c, 1);
+      await c.read(syncProvider.notifier).push();
+
+      now = DateTime(2026, 3, 10, 8);
+      final other = await device();
+      await connect(other, 'ana');
+
+      expect(logIds(other), isEmpty);
+      expect(
+        other.read(storageServiceProvider).loadFoodForDate('2026-3-9').single.id,
+        1,
+      );
+    });
+
+    test('the undated log of older versions goes to the day it was saved', () {
+      final data = CloudSyncService.parse({
+        'dailyLog': [food(1).toJson()],
+        'updatedAt': Timestamp.fromDate(DateTime(2026, 3, 8, 12)),
+      });
+      expect(data.legacyDay, '2026-3-8');
+      expect(data.legacyLog, hasLength(1));
+    });
+  });
+
+  group('offline', () {
+    test('adding food finishes, and is uploaded later', () async {
+      final c = await device();
+      await connect(c, 'ana');
+
+      cloud.offline = true;
+      await addFood(c, 1).timeout(const Duration(seconds: 1));
+      expect(logIds(c), [1]);
+      expect(c.read(storageServiceProvider).hasUnsyncedChanges, isTrue);
+    });
+
+    test('a download does not overwrite food logged offline', () async {
+      cloud.days['ana'] = {
+        '2026-3-9': {'food': [food(1).toJson()], 'waterMl': 0},
+      };
+      // Restarted after logging food 2 offline.
+      final c = await device({
+        'cutDataOwner': 'ana',
+        'cutUnsyncedDays': ['2026-3-9'],
+        'cutHistoryByDate':
+            '{"2026-3-9":{"food":[{"id":2,"name":"x","gramsEaten":1,"calPer100":1}],"waterMl":0}}',
+      });
+      await c.read(syncProvider.notifier).pull();
+
+      expect(logIds(c), [2]);
+      expect((cloud.days['ana']!['2026-3-9']!['food'] as List).single['id'], 2);
+      expect(c.read(storageServiceProvider).hasUnsyncedChanges, isFalse);
+    });
+  });
+
+  group('accounts', () {
+    test('guest data stays on the device', () async {
+      final c = await device();
+      await addFood(c, 1);
+      await c.read(syncProvider.notifier).push();
+      expect(cloud.days, isEmpty);
+    });
+
+    test('guest food is added to the account on sign-in', () async {
+      cloud.profiles['ana'] = person(weightKg: 55);
+      cloud.days['ana'] = {
+        '2026-3-9': {'food': [food(1).toJson()], 'waterMl': 500},
+      };
+      final c = await device();
+      await c.read(userProfileProvider.notifier).updateProfile(person());
+      await addFood(c, 2);
+      await connect(c, 'ana');
+
+      expect(logIds(c), [1, 2]);
+      expect(c.read(waterIntakeProvider), 500);
+      expect(c.read(userProfileProvider).weightKg, 55);
+      expect(cloud.days['ana']!['2026-3-9']!['food'], hasLength(2));
+    });
+
+    test('the next account does not get the previous one\'s data', () async {
+      final c = await device();
+      await c.read(userProfileProvider.notifier).updateProfile(person());
+      await connect(c, 'ana');
+      await addFood(c, 1);
+      await c.read(syncProvider.notifier).push();
+
+      await c.read(accountProvider.notifier).signOut();
+      expect(logIds(c), isEmpty);
+
+      await connect(c, 'ben');
+      expect(logIds(c), isEmpty);
+      expect(cloud.profiles['ben'], isNull);
+      // Ben is new, so he still has to fill in his details.
+      expect(c.read(onboardingCompleteProvider), isFalse);
+
+      await connect(c, 'ana');
+      expect(logIds(c), [1]);
+      expect(c.read(onboardingCompleteProvider), isTrue);
+    });
+
+    test('a failed sign-in leaves guest data alone', () async {
+      final c = await device();
+      await addFood(c, 1);
+      cloud.offline = true;
+      await expectLater(
+          c.read(accountProvider.notifier).connect('ana'), throwsException);
+      expect(c.read(accountProvider), isNull);
+      expect(logIds(c), [1]);
+    });
+  });
+
+  test('history from before sync tracking still gets backed up', () async {
+    SharedPreferences.setMockInitialValues({
+      'cutDate': '2026-3-1',
+      'cutLog': '[{"id":1,"name":"x","gramsEaten":1,"calPer100":1}]',
+    });
+    final storage = StorageService(await SharedPreferences.getInstance());
+    expect(storage.loadFoodForDate('2026-3-1').single.id, 1);
+    expect(storage.unsyncedDays(), {'2026-3-1'});
+  });
+}

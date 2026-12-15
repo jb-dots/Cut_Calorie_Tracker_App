@@ -1,78 +1,73 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import '../models/food_entry.dart';
+import '../models/cloud_data.dart';
 import '../models/user_profile.dart';
-import 'storage_service.dart';
+import '../utils/day_key.dart';
 
+/// Reads and writes a signed-in user's `cut_users/{uid}` document.
+///
+/// All days live in that one document, so opening the app costs a single read.
+/// Firestore limits a document to 1 MiB, which is well over a year of logging.
 class CloudSyncService {
   final FirebaseFirestore _db;
-  final StorageService _storage;
 
-  CloudSyncService(this._db, this._storage);
+  CloudSyncService(this._db);
 
-  Future<void> syncUserData({
-    required UserProfile profile,
-    required List<FoodEntry> log,
-    String? userId,
-  }) async {
-    final docId = await _resolveDocId(userId);
+  DocumentReference<Map<String, dynamic>> _doc(String userId) =>
+      _db.collection('cut_users').doc(userId);
 
-    await _db.collection('cut_users').doc(docId).set({
-      'profile': profile.toJson(),
-      'dailyLog': log.map((e) => e.toJson()).toList(),
-      'updatedAt': FieldValue.serverTimestamp(),
-      'docId': docId,
-      'deviceId': await _storage.getOrCreateDeviceId(),
+  /// Returns null if the user has nothing in the cloud yet. Throws if offline.
+  Future<CloudData?> fetch(String userId) async {
+    final snapshot =
+        await _doc(userId).get(const GetOptions(source: Source.server));
+    final data = snapshot.data();
+    return data == null ? null : parse(data);
+  }
+
+  /// Uploads only what is given; other days in the cloud are left alone.
+  Future<void> push(
+    String userId, {
+    UserProfile? profile,
+    Map<String, Map<String, dynamic>> days = const {},
+  }) {
+    return _doc(userId).set({
+      if (profile != null) 'profile': profile.toJson(),
+      // An empty map would overwrite every day, even when merging.
+      if (days.isNotEmpty) 'days': days,
+      // Not 'updatedAt': that field dates the legacy log (see [parse]).
+      'syncedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
   }
 
-  Future<bool> pullUserDataToLocal({String? userId}) async {
-    final deviceId = await _storage.getOrCreateDeviceId();
-
-    final primaryId = userId ?? deviceId;
-    var snapshot = await _db.collection('cut_users').doc(primaryId).get();
-
-    if (!snapshot.exists && userId != null) {
-      final fallback = await _db.collection('cut_users').doc(deviceId).get();
-      if (fallback.exists) {
-        final fallbackData = fallback.data()!;
-        await _db.collection('cut_users').doc(userId).set(
-          fallbackData,
-          SetOptions(merge: true),
-        );
-        snapshot = await _db.collection('cut_users').doc(userId).get();
+  static CloudData parse(Map<String, dynamic> data) {
+    UserProfile? profile;
+    final rawProfile = data['profile'];
+    if (rawProfile is Map) {
+      try {
+        profile = UserProfile.fromJson(Map<String, dynamic>.from(rawProfile));
+      } catch (_) {
+        // Ignore an unreadable profile and keep the rest.
       }
     }
 
-    if (!snapshot.exists) return false;
-
-    final data = snapshot.data();
-    if (data == null) return false;
-
-    final profileData = data['profile'];
-    if (profileData is Map<String, dynamic>) {
-      final profile = UserProfile.fromJson(profileData);
-      await _storage.saveProfile(profile);
-      await _storage.saveOnboardingComplete(true);
+    final days = <String, Map<String, dynamic>>{};
+    final rawDays = data['days'];
+    if (rawDays is Map) {
+      for (final entry in rawDays.entries) {
+        final day = entry.value;
+        if (day is Map) {
+          days[entry.key.toString()] = Map<String, dynamic>.from(day);
+        }
+      }
     }
 
-    final logData = data['dailyLog'];
-    if (logData is List<dynamic>) {
-      final entries = logData
-          .whereType<Map<dynamic, dynamic>>()
-          .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-          .map(FoodEntry.fromJson)
-          .toList();
-      await _storage.saveLog(entries);
-    }
-
-    return true;
-  }
-
-  Future<String> _resolveDocId(String? userId) async {
-    if (userId != null && userId.isNotEmpty) {
-      return userId;
-    }
-    return _storage.getOrCreateDeviceId();
+    final updatedAt = data['updatedAt'];
+    final legacyLog = data['dailyLog'];
+    return CloudData(
+      profile: profile,
+      days: days,
+      legacyDay: updatedAt is Timestamp ? dayKey(updatedAt.toDate()) : null,
+      legacyLog: legacyLog is List ? legacyLog : const [],
+    );
   }
 }

@@ -1,6 +1,7 @@
 // lib/widgets/calorie_ring.dart
 
 import 'package:flutter/material.dart';
+import '../theme/app_colors.dart';
 import 'dart:math' as math;
 
 class CalorieRing extends StatelessWidget {
@@ -19,8 +20,8 @@ class CalorieRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const accentColor = Color(0xFFC8F135);
-    const overColor = Color(0xFFFF4D4D);
+    const accentColor = AppColors.accent;
+    const overColor = AppColors.danger;
 
     return SizedBox(
       width: size,
@@ -34,7 +35,7 @@ class CalorieRing extends StatelessWidget {
             painter: _RingPainter(
               progress: progress,
               ringColor: isOver ? overColor : accentColor,
-              trackColor: const Color(0xFF2A2A2A),
+              trackColor: AppColors.border,
               strokeWidth: 10,
             ),
           ),
@@ -47,7 +48,7 @@ class CalorieRing extends StatelessWidget {
                 style: const TextStyle(
                   fontFamily: 'BebasNeue',
                   fontSize: 38,
-                  color: Color(0xFFF0F0F0),
+                  color: AppColors.text,
                   height: 1,
                 ),
               ),
@@ -55,7 +56,7 @@ class CalorieRing extends StatelessWidget {
                 'KCAL',
                 style: TextStyle(
                   fontSize: 11,
-                  color: Color(0xFF777777),
+                  color: AppColors.muted,
                   letterSpacing: 1.5,
                 ),
               ),

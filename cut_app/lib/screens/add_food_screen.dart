@@ -10,7 +10,9 @@ import '../models/food_entry.dart';
 import '../providers/calorie_provider.dart';
 import '../services/barcode_lookup_service.dart';
 import '../services/food_lookup_service.dart';
+import '../widgets/labeled_field.dart';
 import 'barcode_scanner_screen.dart';
+import '../theme/app_colors.dart';
 
 class AddFoodScreen extends ConsumerStatefulWidget {
   final bool embedded;
@@ -109,7 +111,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
         content: Text(
           'Loaded ${item.name} (${item.calPer100.round()} kcal, C ${item.resolvedCarbsPer100.toStringAsFixed(1)}g, F ${item.resolvedFatsPer100.toStringAsFixed(1)}g, P ${item.resolvedProteinPer100.toStringAsFixed(1)}g per 100g)',
         ),
-        backgroundColor: const Color(0xFFC8F135),
+        backgroundColor: AppColors.accent,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -151,7 +153,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('${entry.name} added ✓'),
-          backgroundColor: const Color(0xFFC8F135),
+          backgroundColor: AppColors.accent,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         ),
@@ -216,7 +218,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
           content: Text(
             'Loaded ${result.name} (${calories.round()} kcal, C ${carbs.toStringAsFixed(1)}g, F ${fats.toStringAsFixed(1)}g, P ${protein.toStringAsFixed(1)}g per 100g)',
           ),
-          backgroundColor: const Color(0xFFC8F135),
+          backgroundColor: AppColors.accent,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         ),
@@ -262,16 +264,16 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: const Color(0xFF1E1E1E),
-          title: const Text('Enter barcode', style: TextStyle(color: Color(0xFFF0F0F0))),
+          backgroundColor: AppColors.card,
+          title: const Text('Enter barcode', style: TextStyle(color: AppColors.text)),
           content: TextField(
             controller: controller,
             keyboardType: TextInputType.number,
             autofocus: true,
-            style: const TextStyle(color: Color(0xFFF0F0F0)),
+            style: const TextStyle(color: AppColors.text),
             decoration: const InputDecoration(
               hintText: 'e.g. 4800016647153',
-              hintStyle: TextStyle(color: Color(0xFF777777)),
+              hintStyle: TextStyle(color: AppColors.muted),
             ),
             onSubmitted: (value) => Navigator.of(dialogContext).pop(value.trim()),
           ),
@@ -294,17 +296,17 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const accent = Color(0xFFC8F135);
-    const surface = Color(0xFF171717);
-    const card = Color(0xFF1E1E1E);
-    const border = Color(0xFF2A2A2A);
-    const muted = Color(0xFF777777);
-    const textColor = Color(0xFFF0F0F0);
+    const accent = AppColors.accent;
+    const surface = AppColors.surface;
+    const card = AppColors.card;
+    const border = AppColors.border;
+    const muted = AppColors.muted;
+    const textColor = AppColors.text;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E0E0E),
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0E0E0E),
+        backgroundColor: AppColors.background,
         foregroundColor: textColor,
         title: const Text(
           'LOG FOOD',
@@ -388,18 +390,18 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                     ),
                     decoration: InputDecoration(
                       hintText: 'Try: sinigang, kwek-kwek, isaw, chickenjoy',
-                      hintStyle: const TextStyle(color: Color(0xFF444444)),
+                      hintStyle: const TextStyle(color: AppColors.placeholder),
                       filled: true,
-                      fillColor: const Color(0xFF171717),
+                      fillColor: AppColors.surface,
                       prefixIcon:
-                          const Icon(Icons.search, color: Color(0xFF777777), size: 20),
+                          const Icon(Icons.search, color: AppColors.muted, size: 20),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
+                        borderSide: const BorderSide(color: AppColors.border),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
+                        borderSide: const BorderSide(color: AppColors.border),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
@@ -413,7 +415,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                     const SizedBox(height: 10),
                     if (_searchResults.isEmpty)
                       const Text(
-                        'No close match found. You can still enter values manually.',
+                        'No match found. Try another name, or look up the barcode.',
                         style: TextStyle(color: muted, fontSize: 12),
                       )
                     else
@@ -423,7 +425,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                           shrinkWrap: true,
                           itemCount: _searchResults.length,
                           separatorBuilder: (_, __) =>
-                              const Divider(height: 1, color: Color(0xFF2A2A2A)),
+                              const Divider(height: 1, color: AppColors.border),
                           itemBuilder: (context, index) {
                             final item = _searchResults[index];
                             return ListTile(
@@ -529,10 +531,10 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  _Field(
-                    label: 'Grams eaten',
+                  LabeledTextField(
+                    label: 'GRAMS EATEN',
                     controller: _gramsController,
-                    placeholder: '150',
+                    hint: '150',
                     isNumber: true,
                     onChanged: (_) => setState(() {}),
                   ),
@@ -592,7 +594,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                 onPressed: (_isValid && !_isSubmitting) ? _submit : null,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: accent,
-                  disabledBackgroundColor: const Color(0xFF2A2A2A),
+                  disabledBackgroundColor: AppColors.border,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
@@ -605,7 +607,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                         height: 18,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: Color(0xFF0E0E0E),
+                          color: AppColors.background,
                         ),
                       )
                     : Text(
@@ -615,8 +617,8 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                           fontSize: 18,
                           letterSpacing: 1.5,
                           color: _isValid
-                              ? const Color(0xFF0E0E0E)
-                              : const Color(0xFF555555),
+                              ? AppColors.background
+                              : AppColors.faint,
                         ),
                       ),
               ),
@@ -646,7 +648,7 @@ class _StaticField extends StatelessWidget {
           label.toUpperCase(),
           style: const TextStyle(
             fontSize: 11,
-            color: Color(0xFF777777),
+            color: AppColors.muted,
             letterSpacing: 0.5,
           ),
         ),
@@ -655,14 +657,14 @@ class _StaticField extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           decoration: BoxDecoration(
-            color: const Color(0xFF1E1E1E),
+            color: AppColors.card,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: const Color(0xFF2A2A2A)),
+            border: Border.all(color: AppColors.border),
           ),
           child: Text(
             value,
             style: const TextStyle(
-              color: Color(0xFFF0F0F0),
+              color: AppColors.text,
               fontSize: 14,
             ),
             overflow: TextOverflow.ellipsis,
@@ -689,7 +691,7 @@ class _MacroPreview extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(color: Color(0xFF777777), fontSize: 12),
+          style: const TextStyle(color: AppColors.muted, fontSize: 12),
         ),
         const SizedBox(height: 4),
         Text(
@@ -697,73 +699,7 @@ class _MacroPreview extends StatelessWidget {
           style: const TextStyle(
             fontFamily: 'BebasNeue',
             fontSize: 20,
-            color: Color(0xFFC8F135),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ── Reusable field widget ──────────────────────────────────────────────────
-
-class _Field extends StatelessWidget {
-  final String label;
-  final TextEditingController controller;
-  final String placeholder;
-  final bool isNumber;
-  final ValueChanged<String>? onChanged;
-
-  const _Field({
-    required this.label,
-    required this.controller,
-    required this.placeholder,
-    this.isNumber = false,
-    this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label.toUpperCase(),
-          style: const TextStyle(
-            fontSize: 11,
-            color: Color(0xFF777777),
-            letterSpacing: 0.5,
-          ),
-        ),
-        const SizedBox(height: 5),
-        TextField(
-          controller: controller,
-          keyboardType:
-              isNumber ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
-          onChanged: onChanged,
-          style: const TextStyle(
-            color: Color(0xFFF0F0F0),
-            fontSize: 14,
-          ),
-          decoration: InputDecoration(
-            hintText: placeholder,
-            hintStyle: const TextStyle(color: Color(0xFF444444)),
-            filled: true,
-            fillColor: const Color(0xFF1E1E1E),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: Color(0xFF2A2A2A)),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: Color(0xFFC8F135)),
-            ),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            color: AppColors.accent,
           ),
         ),
       ],

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'add_food_screen.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
+import '../theme/app_colors.dart';
 
 class MainNavScreen extends StatefulWidget {
   const MainNavScreen({super.key});
@@ -52,8 +53,8 @@ class _MainNavScreenState extends State<MainNavScreen> {
         currentIndex: _index,
         onTap: _onTap,
         backgroundColor: const Color(0xFF121212),
-        selectedItemColor: const Color(0xFFC8F135),
-        unselectedItemColor: const Color(0xFF777777),
+        selectedItemColor: AppColors.accent,
+        unselectedItemColor: AppColors.muted,
         type: BottomNavigationBarType.fixed,
         items: const [
           BottomNavigationBarItem(
