@@ -2,28 +2,20 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import 'macro_estimator.dart';
+import '../models/food.dart';
 
-class BarcodeLookupResult {
-  final String barcode;
+/// A product found on Open Food Facts.
+class BarcodeProduct {
   final String name;
-  final double? calPer100;
-  final double? carbsPer100;
-  final double? fatsPer100;
-  final double? proteinPer100;
 
-  const BarcodeLookupResult({
-    required this.barcode,
-    required this.name,
-    required this.calPer100,
-    required this.carbsPer100,
-    required this.fatsPer100,
-    required this.proteinPer100,
-  });
+  /// Null if the product is known but its calories are not.
+  final Food? food;
+
+  const BarcodeProduct({required this.name, required this.food});
 }
 
 class BarcodeLookupService {
-  static Future<BarcodeLookupResult?> lookup(String barcode) async {
+  static Future<BarcodeProduct?> lookup(String barcode) async {
     final clean = barcode.trim();
     if (clean.isEmpty) return null;
 
@@ -67,23 +59,23 @@ class BarcodeLookupService {
           _toDouble(nutriments['proteins_100ml']);
     }
 
-    if (calories != null && (carbs == null || fats == null || protein == null)) {
-      final estimated = MacroEstimator.estimate(
-        caloriesPer100: calories,
-        foodName: name,
-      );
-      carbs ??= estimated.carbsPer100;
-      fats ??= estimated.fatsPer100;
-      protein ??= estimated.proteinPer100;
-    }
-
-    return BarcodeLookupResult(
-      barcode: clean,
+    final servingGrams = _toDouble(product['serving_quantity']);
+    return BarcodeProduct(
       name: name,
-      calPer100: calories,
-      carbsPer100: carbs,
-      fatsPer100: fats,
-      proteinPer100: protein,
+      food: calories == null || calories <= 0
+          ? null
+          : Food(
+              id: Food.barcodeId(clean),
+              name: name,
+              calPer100: calories,
+              carbsPer100: carbs,
+              fatsPer100: fats,
+              proteinPer100: protein,
+              servings: [
+                if (servingGrams != null && servingGrams > 0)
+                  Serving('1 serving', servingGrams),
+              ],
+            ),
     );
   }
 

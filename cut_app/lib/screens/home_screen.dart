@@ -1,693 +1,400 @@
 // lib/screens/home_screen.dart
 
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
+import '../models/food_entry.dart';
 import '../providers/calorie_provider.dart';
-import '../utils/day_key.dart';
-import '../widgets/calorie_ring.dart';
-import '../widgets/food_log_item.dart';
-import 'add_food_screen.dart';
+import '../providers/food_provider.dart';
 import '../theme/app_colors.dart';
+import '../utils/day_key.dart';
+import '../utils/format.dart';
+import '../widgets/calorie_ring.dart';
+import '../widgets/food_amount_sheet.dart';
+import '../widgets/food_log_item.dart';
+import '../widgets/section_card.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  final bool showAddFab;
-
-  const HomeScreen({
-    super.key,
-    this.showAddFab = true,
-  });
+  const HomeScreen({super.key});
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  final Set<int> _deletingIds = <int>{};
-  bool _isResetting = false;
-  bool _showSkeleton = true;
-  Timer? _skeletonTimer;
-
   /// Past day being viewed, or null for today.
   DateTime? _historyDate;
 
-  @override
-  void initState() {
-    super.initState();
-    _skeletonTimer = Timer(const Duration(milliseconds: 550), () {
-      if (!mounted) return;
-      setState(() => _showSkeleton = false);
+  void _showDay(DateTime date) {
+    setState(() {
+      _historyDate = dayKey(date) == dayKey(DateTime.now()) ? null : date;
     });
   }
 
-  @override
-  void dispose() {
-    _skeletonTimer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _pickHistoryDate() async {
+  Future<void> _pickDate() async {
     final now = DateTime.now();
     final picked = await showDatePicker(
       context: context,
       initialDate: _historyDate ?? now,
-      firstDate: DateTime(2020, 1, 1),
+      firstDate: DateTime(2020),
       lastDate: now,
     );
-    if (picked == null || !mounted) return;
-    setState(() {
-      _historyDate = dayKey(picked) == dayKey(DateTime.now()) ? null : picked;
-    });
+    if (picked != null && mounted) _showDay(picked);
+  }
+
+  Future<void> _edit(FoodEntry entry) async {
+    final known = ref.read(foodByNameProvider)[entry.name];
+    final updated = await showFoodAmountSheet(
+      context,
+      food: entry.toFood(servings: known?.servings ?? const []),
+      previous: entry,
+      entryId: entry.id,
+    );
+    if (updated != null) ref.read(foodLogProvider.notifier).replace(updated);
+  }
+
+  void _delete(FoodEntry entry) {
+    final log = ref.read(foodLogProvider.notifier);
+    log.remove(entry.id);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${entry.name} deleted'),
+        duration: const Duration(seconds: 5),
+        // Without this, a message with a button stays until it is dismissed.
+        persist: false,
+        action: SnackBarAction(
+          label: 'UNDO',
+          onPressed: () => log.restore(entry),
+        ),
+      ));
+  }
+
+  Future<void> _confirmReset() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: const Text(
+          'Reset today?',
+          style: TextStyle(color: AppColors.text),
+        ),
+        content: const Text(
+          'This will clear all food entries and water intake for today.',
+          style: TextStyle(color: AppColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child:
+                const Text('Reset', style: TextStyle(color: AppColors.danger)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    ref.read(foodLogProvider.notifier).reset();
+    ref.read(waterIntakeProvider.notifier).reset();
   }
 
   @override
   Widget build(BuildContext context) {
-    final todayLog = ref.watch(foodLogProvider);
-    final todayWaterMl = ref.watch(waterIntakeProvider);
-    final dailyTarget = ref.watch(dailyTargetProvider);
-    final waterGoalMl = ref.watch(waterGoalMlProvider);
-    final storage = ref.read(storageServiceProvider);
-
     // Rebuilds at midnight, so the date shown stays correct.
     ref.watch(currentDayProvider);
-    final isViewingToday = _historyDate == null;
-    final selectedDate = _historyDate ?? DateTime.now();
-    final selectedDayKey = dayKey(selectedDate);
-    final displayedLog = isViewingToday
-      ? todayLog
-      : storage.loadFoodForDate(selectedDayKey);
-    final displayedWaterMl = isViewingToday
-      ? todayWaterMl
-      : storage.loadWaterMlForDate(selectedDayKey);
+    final todayLog = ref.watch(foodLogProvider);
+    final todayWater = ref.watch(waterIntakeProvider);
 
-    final total = displayedLog.fold<double>(0, (acc, e) => acc + e.calories);
-    final totalCarbs = displayedLog.fold<double>(0, (acc, e) => acc + e.carbs);
-    final totalFats = displayedLog.fold<double>(0, (acc, e) => acc + e.fats);
-    final totalProtein = displayedLog.fold<double>(0, (acc, e) => acc + e.protein);
-    final remaining = dailyTarget - total;
-    final progress = (total / dailyTarget).clamp(0.0, 1.0);
-    final isOver = total > dailyTarget;
-
-    final waterProgress = (displayedWaterMl / waterGoalMl).clamp(0.0, 1.0);
-    final waterRemaining = (waterGoalMl - displayedWaterMl).clamp(0, 1000000);
-
-    final selectedDayLabel = DateFormat('EEE, MMM d').format(selectedDate);
-    const accent = AppColors.accent;
-    const overColor = AppColors.danger;
-    const surface = AppColors.surface;
-    const border = AppColors.border;
-    const muted = AppColors.muted;
+    final storage = ref.read(storageServiceProvider);
+    final historyDate = _historyDate;
+    final isToday = historyDate == null;
+    final log =
+        isToday ? todayLog : storage.loadFoodForDate(dayKey(historyDate));
+    final water =
+        isToday ? todayWater : storage.loadWaterMlForDate(dayKey(historyDate));
 
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 100),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ── Header ──────────────────────────────────────────────────
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final compact = constraints.maxWidth < 430;
-
-                  final brand = Row(
-                    children: [
-                      SizedBox(
-                        width: 78,
-                        height: 78,
-                        child: ClipRect(
-                          child: Transform.scale(
-                            scale: 1.42,
-                            child: Image.asset(
-                              'assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png',
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'CUT',
-                              style: TextStyle(
-                                fontFamily: 'BebasNeue',
-                                fontSize: 52,
-                                color: accent,
-                                letterSpacing: 2,
-                                height: 1,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            Text(
-                              'CALORIE TRACKER',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: muted,
-                                letterSpacing: 1.6,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-
-                  final dateChip = Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.card,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: border),
-                    ),
-                    child: Text(
-                      selectedDayLabel,
-                      style: const TextStyle(fontSize: 12, color: muted),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  );
-
-                  if (compact) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        brand,
-                        const SizedBox(height: 8),
-                        Align(alignment: Alignment.centerRight, child: dateChip),
-                      ],
-                    );
-                  }
-
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(child: brand),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Align(
-                          alignment: Alignment.bottomRight,
-                          child: dateChip,
-                        ),
-                      ),
-                    ],
-                  );
-                },
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: [
+            _Header(
+              date: historyDate,
+              onPickDate: _pickDate,
+              onShowDay: _showDay,
+            ),
+            const SizedBox(height: 12),
+            _SummaryCard(log: log),
+            const SizedBox(height: 12),
+            _WaterCard(waterMl: water, canEdit: isToday),
+            const SizedBox(height: 20),
+            Text(
+              isToday ? "TODAY'S LOG" : 'LOG',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.muted,
+                letterSpacing: 1,
               ),
-              const SizedBox(height: 12),
-
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: border),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        isViewingToday
-                            ? 'Tracking today'
-                            : 'Viewing history for ${DateFormat('MMM d, y').format(selectedDate)}',
-                        style: const TextStyle(color: muted, fontSize: 12),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: _pickHistoryDate,
-                      style: TextButton.styleFrom(
-                        foregroundColor: accent,
-                        side: const BorderSide(color: border),
-                        minimumSize: const Size(0, 34),
-                      ),
-                      icon: const Icon(Icons.calendar_month, size: 16),
-                      label: const Text('CALENDAR'),
-                    ),
-                    if (!isViewingToday) ...[
-                      const SizedBox(width: 8),
-                      TextButton(
-                        onPressed: () {
-                          setState(() => _historyDate = null);
-                        },
-                        child: const Text('TODAY'),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ── Ring Card ────────────────────────────────────────────────
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: border),
-                ),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isNarrow = constraints.maxWidth < 420;
-                    final ringSize = isNarrow ? 132.0 : 160.0;
-
-                    final stats = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _StatRow(
-                            label: 'Target',
-                            value:
-                            '${dailyTarget.round().toLocaleString()} kcal'),
-                        const SizedBox(height: 8),
-                        _StatRow(
-                            label: 'Consumed',
-                            value: '${total.round().toLocaleString()} kcal'),
-                        const SizedBox(height: 8),
-                        _StatRow(
-                          label: 'Carbs',
-                          value: '${totalCarbs.toStringAsFixed(1)} g'),
-                        const SizedBox(height: 8),
-                        _StatRow(
-                          label: 'Fats',
-                          value: '${totalFats.toStringAsFixed(1)} g'),
-                        const SizedBox(height: 8),
-                        _StatRow(
-                          label: 'Protein',
-                          value: '${totalProtein.toStringAsFixed(1)} g'),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 10),
-                          child: Divider(color: border, height: 1),
-                        ),
-                        _StatRow(
-                          label: remaining < 0 ? 'Over by' : 'Remaining',
-                          value:
-                              '${remaining.abs().round().toLocaleString()} kcal',
-                          valueColor: remaining < 0 ? overColor : null,
-                        ),
-                      ],
-                    );
-
-                    if (isNarrow) {
-                      return Column(
-                        children: [
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 400),
-                            child: CalorieRing(
-                              key: ValueKey(progress),
-                              progress: progress,
-                              consumed: total,
-                              isOver: isOver,
-                              size: ringSize,
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          SizedBox(width: double.infinity, child: stats),
-                        ],
-                      );
-                    }
-
-                    return Row(
-                      children: [
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 400),
-                          child: CalorieRing(
-                            key: ValueKey(progress),
-                            progress: progress,
-                            consumed: total,
-                            isOver: isOver,
-                            size: ringSize,
-                          ),
-                        ),
-                        const SizedBox(width: 24),
-                        Expanded(child: stats),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ── Water Card ───────────────────────────────────────────────
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'WATER INTAKE',
-                      style: TextStyle(fontSize: 11, color: muted, letterSpacing: 1),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '$displayedWaterMl ml',
-                            style: const TextStyle(
-                              fontFamily: 'BebasNeue',
-                              fontSize: 34,
-                              color: accent,
-                              height: 1,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          'Goal: $waterGoalMl ml',
-                          style: const TextStyle(color: muted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: waterProgress,
-                        minHeight: 10,
-                        backgroundColor: AppColors.border,
-                        color: AppColors.water,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      waterRemaining == 0
-                          ? 'Goal reached. Great hydration today.'
-                          : '$waterRemaining ml remaining',
-                      style: const TextStyle(color: muted, fontSize: 12),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: isViewingToday
-                                ? () => ref.read(waterIntakeProvider.notifier).remove(250)
-                                : null,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.water,
-                              side: const BorderSide(color: Color(0xFF254E60)),
-                            ),
-                            child: const Text('-250 ml'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: isViewingToday
-                                ? () => ref.read(waterIntakeProvider.notifier).add(250)
-                                : null,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.water,
-                              foregroundColor: AppColors.background,
-                            ),
-                            child: const Text('+250 ml'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // ── Log ──────────────────────────────────────────────────────
-              Padding(
-                padding: const EdgeInsets.only(left: 4, bottom: 12),
+            ),
+            const SizedBox(height: 8),
+            if (log.isEmpty)
+              SectionCard(
                 child: Text(
-                  isViewingToday
-                      ? "TODAY'S LOG"
-                      : "LOG • ${DateFormat('MMM d, y').format(selectedDate)}",
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: muted,
-                    letterSpacing: 1,
-                  ),
+                  isToday
+                      ? 'No food logged yet. Tap Add to log your first meal.'
+                      : 'No food was logged on this day.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.muted),
                 ),
               ),
-
-              if (displayedLog.isEmpty)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(28),
-                  decoration: BoxDecoration(
-                    color: surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: border, style: BorderStyle.solid),
+            for (final entry in log.reversed)
+              FoodLogItem(
+                key: ValueKey(entry.id),
+                entry: entry,
+                onEdit: isToday ? () => _edit(entry) : null,
+                onDelete: isToday ? () => _delete(entry) : null,
+              ),
+            if (isToday && (log.isNotEmpty || water > 0))
+              Align(
+                child: TextButton(
+                  onPressed: _confirmReset,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.muted,
                   ),
-                  child: Center(
-                    child: Text(
-                      isViewingToday
-                          ? 'No food logged yet. Start tracking! 🥗'
-                          : 'No food log for this date.',
-                      style: const TextStyle(color: muted, fontSize: 13),
-                    ),
-                  ),
-                )
-              else
-                if (isViewingToday && _showSkeleton)
-                  ...List.generate(
-                    4,
-                    (_) => const _LogSkeletonItem(),
-                  )
-                else
-                  ...displayedLog.reversed.map(
-                    (entry) => FoodLogItem(
-                      entry: entry,
-                      canDelete: isViewingToday,
-                      isDeleting: isViewingToday && _deletingIds.contains(entry.id),
-                      onDelete: isViewingToday ? () => _deleteEntry(entry.id) : () {},
-                    ),
-                  ),
-
-              const SizedBox(height: 12),
-
-              // ── Reset Button ─────────────────────────────────────────────
-              if (isViewingToday && (displayedLog.isNotEmpty || displayedWaterMl > 0))
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: _isResetting ? null : () => _confirmReset(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFF685E),
-                      foregroundColor: AppColors.background,
-                      disabledBackgroundColor: const Color(0xFF55302D),
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    icon: const Icon(Icons.restart_alt_rounded),
-                    label: _isResetting
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.background,
-                            ),
-                          )
-                        : const Text('RESET TODAY'),
-                  ),
+                  child: const Text('Reset today'),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
-      ),
-
-      // ── FAB ─────────────────────────────────────────────────────────────
-      floatingActionButton: widget.showAddFab
-          ? FloatingActionButton.extended(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AddFoodScreen()),
-              ),
-              backgroundColor: accent,
-              foregroundColor: AppColors.background,
-              label: const Text(
-                '+ ADD FOOD',
-                style: TextStyle(
-                  fontFamily: 'BebasNeue',
-                  fontSize: 16,
-                  letterSpacing: 1.5,
-                ),
-              ),
-            )
-          : null,
-    );
-  }
-
-  Future<void> _deleteEntry(int id) async {
-    if (_deletingIds.contains(id)) return;
-    setState(() => _deletingIds.add(id));
-    try {
-      await ref.read(foodLogProvider.notifier).remove(id);
-    } finally {
-      if (mounted) {
-        setState(() => _deletingIds.remove(id));
-      }
-    }
-  }
-
-  void _confirmReset(BuildContext context) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: AppColors.card,
-        title: const Text('Reset today?',
-            style: TextStyle(color: AppColors.text)),
-        content: const Text('This will clear all food entries and water intake for today.',
-            style: TextStyle(color: AppColors.muted)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel',
-                style: TextStyle(color: AppColors.muted)),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              setState(() => _isResetting = true);
-              try {
-                await ref.read(foodLogProvider.notifier).reset();
-                await ref.read(waterIntakeProvider.notifier).reset();
-              } finally {
-                if (mounted) {
-                  setState(() => _isResetting = false);
-                }
-              }
-            },
-            child: const Text('Reset',
-                style: TextStyle(color: AppColors.danger)),
-          ),
-        ],
       ),
     );
   }
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────
+class _Header extends StatelessWidget {
+  /// Null for today.
+  final DateTime? date;
+  final VoidCallback onPickDate;
+  final ValueChanged<DateTime> onShowDay;
 
-class _StatRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color? valueColor;
-
-  const _StatRow({
-    required this.label,
-    required this.value,
-    this.valueColor,
+  const _Header({
+    required this.date,
+    required this.onPickDate,
+    required this.onShowDay,
   });
 
   @override
   Widget build(BuildContext context) {
+    final date = this.date;
+    final shown = date ?? DateTime.now();
+    void move(int days) =>
+        onShowDay(DateTime(shown.year, shown.month, shown.day + days));
+
     return Row(
       children: [
-        Expanded(
-          child: Text(
-            label,
-            style: const TextStyle(color: AppColors.muted, fontSize: 13),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Flexible(
-          child: Text(
-            value,
-            textAlign: TextAlign.right,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: valueColor ?? AppColors.text,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
+        ClipRect(
+          child: Transform.scale(
+            scale: 1.42,
+            child: Image.asset(
+              'assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png',
+              width: 40,
+              height: 40,
             ),
           ),
+        ),
+        const SizedBox(width: 6),
+        const Text(
+          'CUT',
+          style: TextStyle(
+            fontFamily: 'BebasNeue',
+            fontSize: 32,
+            color: AppColors.accent,
+            letterSpacing: 1.5,
+            height: 1,
+          ),
+        ),
+        const Spacer(),
+        IconButton(
+          onPressed: () => move(-1),
+          tooltip: 'Previous day',
+          icon: const Icon(Icons.chevron_left),
+          color: AppColors.muted,
+        ),
+        TextButton(
+          onPressed: onPickDate,
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.text,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+          ),
+          child: Text(
+            date == null ? 'Today' : DateFormat('EEE, MMM d').format(date),
+          ),
+        ),
+        IconButton(
+          onPressed: date == null ? null : () => move(1),
+          tooltip: 'Next day',
+          icon: const Icon(Icons.chevron_right),
+          color: AppColors.muted,
+          disabledColor: AppColors.border,
         ),
       ],
     );
   }
 }
 
-class _LogSkeletonItem extends StatelessWidget {
-  const _LogSkeletonItem();
+class _SummaryCard extends ConsumerWidget {
+  final List<FoodEntry> log;
+
+  const _SummaryCard({required this.log});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: const Row(
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Rounded first, so that eaten and left always add up to the target.
+    final target = ref.watch(dailyTargetProvider).round();
+    final macros = ref.watch(macroTargetsProvider);
+    double total(double Function(FoodEntry e) value) =>
+        log.fold(0, (sum, e) => sum + value(e));
+    final eaten = total((e) => e.calories).round();
+
+    return SectionCard(
+      child: Row(
         children: [
+          Column(
+            children: [
+              CalorieRing(consumed: eaten, target: target, size: 138),
+              const SizedBox(height: 10),
+              Text(
+                '${formatWhole(eaten)} of ${formatWhole(target)} kcal',
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+            ],
+          ),
+          const SizedBox(width: 20),
           Expanded(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _SkeletonBox(width: 120, height: 14),
-                SizedBox(height: 8),
-                _SkeletonBox(width: 88, height: 10),
+                _MacroBar('Carbs', total((e) => e.carbs), macros.carbs),
+                const SizedBox(height: 14),
+                _MacroBar('Fats', total((e) => e.fats), macros.fats),
+                const SizedBox(height: 14),
+                _MacroBar('Protein', total((e) => e.protein), macros.protein),
               ],
             ),
           ),
-          _SkeletonBox(width: 40, height: 24),
         ],
       ),
     );
   }
 }
 
-class _SkeletonBox extends StatelessWidget {
-  final double width;
-  final double height;
+class _MacroBar extends StatelessWidget {
+  final String label;
+  final double grams;
+  final double target;
 
-  const _SkeletonBox({
-    required this.width,
-    required this.height,
-  });
+  const _MacroBar(this.label, this.grams, this.target);
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.35, end: 0.6),
-      duration: const Duration(milliseconds: 850),
-      curve: Curves.easeInOut,
-      builder: (context, value, child) {
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 850),
-          width: width,
-          height: height,
-          decoration: BoxDecoration(
-            color: Color.lerp(AppColors.border, const Color(0xFF3A3A3A), value),
-            borderRadius: BorderRadius.circular(8),
-          ),
-        );
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(color: AppColors.text, fontSize: 13),
+            ),
+            Text(
+              '${formatWhole(grams)} / ${formatWhole(target)} g',
+              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        _Bar(value: grams / target, color: AppColors.accent),
+      ],
     );
   }
 }
 
-extension on int {
-  String toLocaleString() {
-    return toString().replaceAllMapped(
-      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-      (m) => '${m[1]},',
+class _Bar extends StatelessWidget {
+  final double value;
+  final Color color;
+
+  const _Bar({required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return LinearProgressIndicator(
+      value: value.clamp(0.0, 1.0),
+      minHeight: 6,
+      borderRadius: BorderRadius.circular(3),
+      backgroundColor: AppColors.border,
+      color: color,
+    );
+  }
+}
+
+class _WaterCard extends ConsumerWidget {
+  static const _stepMl = 250;
+
+  final int waterMl;
+  final bool canEdit;
+
+  const _WaterCard({required this.waterMl, required this.canEdit});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final goal = ref.watch(waterGoalMlProvider);
+    final water = ref.read(waterIntakeProvider.notifier);
+
+    return SectionCard(
+      child: Row(
+        children: [
+          const Icon(Icons.water_drop, color: AppColors.water, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${formatWhole(waterMl)} / ${formatWhole(goal)} ml',
+                  style: const TextStyle(color: AppColors.text, fontSize: 13),
+                ),
+                const SizedBox(height: 5),
+                _Bar(value: waterMl / goal, color: AppColors.water),
+              ],
+            ),
+          ),
+          if (canEdit) ...[
+            const SizedBox(width: 8),
+            IconButton(
+              onPressed: waterMl > 0 ? () => water.remove(_stepMl) : null,
+              tooltip: 'Remove $_stepMl ml',
+              icon: const Icon(Icons.remove),
+              color: AppColors.water,
+              disabledColor: AppColors.border,
+            ),
+            FilledButton(
+              onPressed: () => water.add(_stepMl),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.water,
+                foregroundColor: AppColors.background,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 40),
+              ),
+              child: const Text('+$_stepMl ml'),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

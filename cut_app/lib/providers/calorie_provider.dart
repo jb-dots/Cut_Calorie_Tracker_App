@@ -1,5 +1,7 @@
 // lib/providers/calorie_provider.dart
 
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -69,6 +71,13 @@ class FoodLogNotifier extends Notifier<List<FoodEntry>> {
 
   Future<void> remove(int id) =>
       _update((log) => log.where((e) => e.id != id).toList());
+
+  /// Puts back an entry that was just removed, in its original position.
+  Future<void> restore(FoodEntry entry) => _update(
+      (log) => [...log, entry]..sort((a, b) => a.id.compareTo(b.id)));
+
+  Future<void> replace(FoodEntry entry) => _update(
+      (log) => [for (final e in log) e.id == entry.id ? entry : e]);
 
   Future<void> reset() => _update((_) => []);
 
@@ -188,4 +197,17 @@ final dailyTargetProvider = Provider<double>((ref) {
   };
 
   return adjusted.clamp(1200, 4200);
+});
+
+/// Daily grams: 1.6 g of protein per kg of body weight (at most 35% of the
+/// calories), 30% of the calories from fat, and the rest from carbs.
+final macroTargetsProvider =
+    Provider<({double carbs, double fats, double protein})>((ref) {
+  final calories = ref.watch(dailyTargetProvider);
+  final weight = ref.watch(userProfileProvider).weightKg;
+
+  final protein = min(weight * 1.6, calories * 0.35 / 4);
+  final fats = calories * 0.3 / 9;
+  final carbs = (calories - protein * 4 - fats * 9) / 4;
+  return (carbs: carbs, fats: fats, protein: protein);
 });

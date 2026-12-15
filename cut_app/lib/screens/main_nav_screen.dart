@@ -44,8 +44,8 @@ class _MainNavScreenState extends State<MainNavScreen> {
         controller: _pageController,
         onPageChanged: (index) => setState(() => _index = index),
         children: const [
-          HomeScreen(showAddFab: false),
-          AddFoodScreen(embedded: true),
+          HomeScreen(),
+          AddFoodScreen(),
           ProfileScreen(),
         ],
       ),

@@ -8,6 +8,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../models/cloud_data.dart';
 import '../services/cloud_sync_service.dart';
 import 'calorie_provider.dart';
+import 'food_provider.dart';
 
 const _cloudTimeout = Duration(seconds: 15);
 
@@ -70,6 +71,7 @@ class SyncNotifier extends Notifier<SyncStatus> {
     if (!storage.hasUnsyncedChanges) return true;
 
     final days = storage.loadUnsyncedDays();
+    final foods = storage.loadUnsyncedFoods();
     final profile = storage.isProfileUnsynced
         ? storage.loadProfile(kDefaultUserProfile)
         : null;
@@ -78,10 +80,14 @@ class SyncNotifier extends Notifier<SyncStatus> {
     try {
       // Offline, Firestore never reports back, hence the timeout.
       await cloud
-          .push(userId, profile: profile, days: days)
+          .push(userId, profile: profile, days: days, foods: foods)
           .timeout(_cloudTimeout);
       if (ref.read(accountProvider) == userId) {
-        await storage.markSynced(days: days, profile: profile);
+        await storage.markSynced(
+          days: days,
+          foods: foods,
+          profile: profile,
+        );
       }
       state = SyncStatus.synced;
       return true;
@@ -120,6 +126,7 @@ void _reloadLocalData(Ref ref) {
   ref.invalidate(userProfileProvider);
   ref.invalidate(foodLogProvider);
   ref.invalidate(waterIntakeProvider);
+  ref.invalidate(userFoodsProvider);
 }
 
 // ---------------------------------------------------------------------------

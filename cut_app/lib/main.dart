@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,6 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
 import 'providers/account_provider.dart';
 import 'providers/calorie_provider.dart';
+import 'providers/food_provider.dart';
+import 'services/food_search.dart';
 import 'services/storage_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_nav_screen.dart';
@@ -20,6 +23,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final prefs = await SharedPreferences.getInstance();
+  final foods = await loadFoodCatalog(rootBundle);
   final firebaseReady = await _initFirebaseSafe();
   if (firebaseReady) await _claimLocalData(StorageService(prefs));
 
@@ -29,6 +33,7 @@ void main() async {
         // Inject the real SharedPreferences instance
         sharedPrefsProvider.overrideWithValue(prefs),
         firebaseReadyProvider.overrideWithValue(firebaseReady),
+        foodCatalogProvider.overrideWithValue(foods),
       ],
       child: const CutApp(),
     ),
@@ -138,7 +143,13 @@ class _CutAppState extends ConsumerState<CutApp> with WidgetsBindingObserver {
         ),
         fontFamily: 'DMSans',
         snackBarTheme: const SnackBarThemeData(
-          contentTextStyle: TextStyle(color: AppColors.background),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppColors.accent,
+          actionTextColor: AppColors.background,
+          contentTextStyle: TextStyle(
+            fontFamily: 'DMSans',
+            color: AppColors.background,
+          ),
         ),
       ),
       home: _home(),

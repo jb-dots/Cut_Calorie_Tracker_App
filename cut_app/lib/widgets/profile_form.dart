@@ -411,7 +411,11 @@ class _Dropdown<T> extends StatelessWidget {
           isExpanded: true,
           dropdownColor: AppColors.card,
           underline: const SizedBox.shrink(),
-          style: const TextStyle(color: AppColors.text, fontSize: 14),
+          style: const TextStyle(
+            fontFamily: 'DMSans',
+            color: AppColors.text,
+            fontSize: 14,
+          ),
           onChanged: onChanged,
         ),
       ),

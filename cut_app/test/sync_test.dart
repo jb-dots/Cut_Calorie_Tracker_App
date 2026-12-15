@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cut/models/food.dart';
+import 'package:cut/models/food_entry.dart';
 import 'package:cut/providers/account_provider.dart';
 import 'package:cut/providers/calorie_provider.dart';
+import 'package:cut/providers/food_provider.dart';
 import 'package:cut/services/cloud_sync_service.dart';
 import 'package:cut/services/storage_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -169,6 +172,58 @@ void main() {
       expect(c.read(accountProvider), isNull);
       expect(logIds(c), [1]);
     });
+  });
+
+  group('my foods', () {
+    Food snack(String id) => Food(id: id, name: 'Snack $id', calPer100: 400);
+    List<String?> ids(ProviderContainer c) =>
+        c.read(userFoodsProvider).map((f) => f.id).toList();
+
+    test('reach other devices, and so do deletions', () async {
+      final c = await device();
+      await connect(c, 'ana');
+      await c.read(userFoodsProvider.notifier).save(snack('a'));
+      await c.read(userFoodsProvider.notifier).save(snack('b'));
+      await c.read(userFoodsProvider.notifier).delete('a');
+      await c.read(syncProvider.notifier).push();
+      expect(c.read(storageServiceProvider).hasUnsyncedChanges, isFalse);
+      expect(ids(c), ['b']);
+
+      final other = await device();
+      await connect(other, 'ana');
+      expect(ids(other), ['b']);
+
+      await other.read(accountProvider.notifier).signOut();
+      expect(ids(other), isEmpty);
+    });
+
+    test('are found by search, before bundled foods', () async {
+      final c = await device();
+      await c.read(userFoodsProvider.notifier).save(snack('a'));
+      expect(c.read(foodSearchProvider('snack')).single.id, 'a');
+    });
+  });
+
+  test('food history lists frequent and recent foods', () async {
+    final c = await device();
+    for (final (id, name) in [(1, 1), (2, 1), (3, 2), (4, 1), (5, 3)]) {
+      now = now.add(const Duration(hours: 8));
+      await c.read(foodLogProvider.notifier).add(
+          FoodEntry.fromJson({...food(name).toJson(), 'id': id}));
+    }
+    final history = c.read(foodHistoryProvider);
+    expect(history.frequent.map((f) => f.food.name), ['Food 1']);
+    expect(history.recent.map((f) => f.food.name), ['Food 3', 'Food 2']);
+  });
+
+  test('a deleted entry can be restored in place', () async {
+    final c = await device();
+    for (final id in [1, 2, 3]) {
+      await addFood(c, id);
+    }
+    await c.read(foodLogProvider.notifier).remove(2);
+    await c.read(foodLogProvider.notifier).restore(food(2));
+    expect(logIds(c), [1, 2, 3]);
   });
 
   test('history from before sync tracking still gets backed up', () async {

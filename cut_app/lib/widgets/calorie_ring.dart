@@ -1,113 +1,95 @@
 // lib/widgets/calorie_ring.dart
 
-import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
 import 'dart:math' as math;
 
+import 'package:flutter/material.dart';
+
+import '../theme/app_colors.dart';
+import '../utils/format.dart';
+
+/// Shows the calories left for the day, or how far over the target it is.
 class CalorieRing extends StatelessWidget {
-  final double progress; // 0.0 to 1.0
-  final double consumed;
-  final bool isOver;
+  final int consumed;
+  final int target;
   final double size;
 
   const CalorieRing({
     super.key,
-    required this.progress,
     required this.consumed,
-    required this.isOver,
-    this.size = 160,
+    required this.target,
+    this.size = 148,
   });
 
   @override
   Widget build(BuildContext context) {
-    const accentColor = AppColors.accent;
-    const overColor = AppColors.danger;
+    final remaining = target - consumed;
+    final isOver = remaining < 0;
 
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Ring painter
-          CustomPaint(
-            size: Size(size, size),
-            painter: _RingPainter(
-              progress: progress,
-              ringColor: isOver ? overColor : accentColor,
-              trackColor: AppColors.border,
-              strokeWidth: 10,
+    return SizedBox.square(
+      dimension: size,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: (consumed / target).clamp(0.0, 1.0)),
+        duration: const Duration(milliseconds: 500),
+        curve: Curves.easeOutCubic,
+        builder: (_, progress, child) => CustomPaint(
+          painter: _RingPainter(
+            progress: progress,
+            ringColor: isOver ? AppColors.danger : AppColors.accent,
+          ),
+          child: child,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              formatWhole(remaining.abs()),
+              style: TextStyle(
+                fontFamily: 'BebasNeue',
+                fontSize: 44,
+                color: isOver ? AppColors.danger : AppColors.text,
+                height: 1,
+              ),
             ),
-          ),
-          // Center text
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                consumed.round().toString(),
-                style: const TextStyle(
-                  fontFamily: 'BebasNeue',
-                  fontSize: 38,
-                  color: AppColors.text,
-                  height: 1,
-                ),
+            Text(
+              isOver ? 'KCAL OVER' : 'KCAL LEFT',
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.muted,
+                letterSpacing: 1.5,
               ),
-              const Text(
-                'KCAL',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppColors.muted,
-                  letterSpacing: 1.5,
-                ),
-              ),
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _RingPainter extends CustomPainter {
+  static const _strokeWidth = 10.0;
+
   final double progress;
   final Color ringColor;
-  final Color trackColor;
-  final double strokeWidth;
 
-  _RingPainter({
-    required this.progress,
-    required this.ringColor,
-    required this.trackColor,
-    required this.strokeWidth,
-  });
+  _RingPainter({required this.progress, required this.ringColor});
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (size.width - strokeWidth) / 2;
+    final center = size.center(Offset.zero);
+    final radius = (size.width - _strokeWidth) / 2;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = _strokeWidth
+      ..strokeCap = StrokeCap.round;
 
-    // Track
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = trackColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth,
-    );
-
-    // Progress arc
+    canvas.drawCircle(center, radius, paint..color = AppColors.border);
     if (progress > 0) {
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: radius),
         -math.pi / 2, // start from top
         2 * math.pi * progress,
         false,
-        Paint()
-          ..color = ringColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = strokeWidth
-          ..strokeCap = StrokeCap.round,
+        paint..color = ringColor,
       );
     }
   }

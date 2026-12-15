@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/cloud_data.dart';
+import '../models/food.dart';
 import '../models/food_entry.dart';
 import '../models/user_profile.dart';
 import '../utils/day_key.dart';
@@ -22,6 +23,8 @@ class StorageService {
   static const _keyOwner = 'cutDataOwner';
   static const _keyUnsyncedDays = 'cutUnsyncedDays';
   static const _keyUnsyncedProfile = 'cutUnsyncedProfile';
+  static const _keyFoods = 'cutUserFoods';
+  static const _keyUnsyncedFoods = 'cutUnsyncedFoods';
 
   // Written by the first app versions; only read to migrate.
   static const _keyLegacyLog = 'cutLog';
@@ -33,23 +36,25 @@ class StorageService {
 
   // ── Days ──────────────────────────────────────────────────────────────────
 
-  List<FoodEntry> loadFoodForDate(String day) {
-    return (_loadDay(day)['food'] as List)
+  List<FoodEntry> loadFoodForDate(String day) => loadEntriesForDates([day]);
+
+  List<FoodEntry> loadEntriesForDates(List<String> days) {
+    final history = _loadHistory();
+    return days
+        .expand((day) => _normalizeDay(history[day])['food'] as List)
         .whereType<Map<dynamic, dynamic>>()
         .map((e) => FoodEntry.fromJson(Map<String, dynamic>.from(e)))
         .toList();
   }
 
-  int loadWaterMlForDate(String day) => _loadDay(day)['waterMl'] as int;
+  int loadWaterMlForDate(String day) =>
+      _normalizeDay(_loadHistory()[day])['waterMl'] as int;
 
   Future<void> saveFoodForDate(String day, List<FoodEntry> entries) =>
       _updateDay(day, 'food', entries.map((e) => e.toJson()).toList());
 
   Future<void> saveWaterMlForDate(String day, int waterMl) =>
       _updateDay(day, 'waterMl', max(0, waterMl));
-
-  Map<String, dynamic> _loadDay(String day) =>
-      _normalizeDay(_loadHistory()[day]);
 
   Future<void> _updateDay(String day, String field, Object value) async {
     final history = _loadHistory();
@@ -100,6 +105,56 @@ class StorageService {
     };
   }
 
+  // ── User's own foods ──────────────────────────────────────────────────────
+
+  /// Newest first. Deleted foods stay in storage, marked as deleted, so that
+  /// the deletion reaches the user's other devices.
+  List<Food> loadUserFoods() {
+    final foods = <Food>[];
+    for (final MapEntry(key: id, value: json) in _loadFoods().entries) {
+      if (json['deleted'] == true) continue;
+      try {
+        foods.add(Food.fromJson(json, id: id));
+      } catch (_) {
+        // Skip an unreadable food and keep the rest.
+      }
+    }
+    return foods.reversed.toList();
+  }
+
+  Future<void> saveUserFood(Food food) =>
+      _writeFood(food.id!, {...food.toJson(), 'deleted': false});
+
+  Future<void> deleteUserFood(String id) =>
+      _writeFood(id, {...?_loadFoods()[id], 'deleted': true});
+
+  Future<void> _writeFood(String id, Map<String, dynamic> json) async {
+    final foods = _loadFoods()..remove(id);
+    foods[id] = json;
+    await Future.wait([
+      _saveFoods(foods),
+      _prefs.setStringList(_keyUnsyncedFoods, {..._unsyncedFoods, id}.toList()),
+    ]);
+  }
+
+  Map<String, Map<String, dynamic>> _loadFoods() {
+    try {
+      final decoded = jsonDecode(_prefs.getString(_keyFoods) ?? '{}') as Map;
+      return {
+        for (final MapEntry(:key, :value) in decoded.entries)
+          key as String: value as Map<String, dynamic>,
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _saveFoods(Map<String, Map<String, dynamic>> foods) =>
+      _prefs.setString(_keyFoods, jsonEncode(foods));
+
+  Set<String> get _unsyncedFoods =>
+      (_prefs.getStringList(_keyUnsyncedFoods) ?? const []).toSet();
+
   // ── Profile and flags ─────────────────────────────────────────────────────
 
   bool get hasProfile => _prefs.containsKey(_keyProfile);
@@ -146,6 +201,8 @@ class StorageService {
     await Future.wait([
       _prefs.remove(_keyOwner),
       _prefs.remove(_keyProfile),
+      _prefs.remove(_keyFoods),
+      _prefs.remove(_keyUnsyncedFoods),
       _prefs.remove(_keyLegacyLog),
       _prefs.remove(_keyLegacyDate),
       _prefs.setString(_keyHistory, '{}'),
@@ -164,7 +221,9 @@ class StorageService {
   bool get isProfileUnsynced => _prefs.getBool(_keyUnsyncedProfile) ?? false;
 
   bool get hasUnsyncedChanges =>
-      isProfileUnsynced || unsyncedDays().isNotEmpty;
+      isProfileUnsynced ||
+      _unsyncedFoods.isNotEmpty ||
+      unsyncedDays().isNotEmpty;
 
   Future<void> _saveUnsyncedDays(Set<String> days) =>
       _prefs.setStringList(_keyUnsyncedDays, days.toList());
@@ -176,11 +235,24 @@ class StorageService {
     };
   }
 
+  Map<String, Map<String, dynamic>> loadUnsyncedFoods() {
+    final foods = _loadFoods();
+    return {
+      for (final id in _unsyncedFoods)
+        if (foods[id] != null) id: foods[id]!,
+    };
+  }
+
   /// Marks an upload as done, except for anything edited while it was running.
   Future<void> markSynced({
     required Map<String, Map<String, dynamic>> days,
+    Map<String, Map<String, dynamic>> foods = const {},
     UserProfile? profile,
   }) async {
+    final currentFoods = _loadFoods();
+    final unsyncedFoods = _unsyncedFoods
+      ..removeWhere((id) =>
+          jsonEncode(foods[id]) == jsonEncode(currentFoods[id]));
     final history = _loadHistory();
     final unsynced = unsyncedDays()
       ..removeWhere((day) =>
@@ -191,6 +263,7 @@ class StorageService {
 
     await Future.wait([
       _saveUnsyncedDays(unsynced),
+      _prefs.setStringList(_keyUnsyncedFoods, unsyncedFoods.toList()),
       if (profileSynced) _prefs.setBool(_keyUnsyncedProfile, false),
     ]);
   }
@@ -221,8 +294,15 @@ class StorageService {
       unsynced.add(legacyDay);
     }
 
+    final unsyncedFoods = _unsyncedFoods;
+    final foods = _loadFoods();
+    for (final MapEntry(key: id, value: food) in cloud.foods.entries) {
+      if (!unsyncedFoods.contains(id)) foods[id] = food;
+    }
+
     final profile = cloud.profile;
     await Future.wait([
+      _saveFoods(foods),
       _saveHistory(history),
       _saveUnsyncedDays(unsynced),
       if (profile != null && (adopting || !isProfileUnsynced))

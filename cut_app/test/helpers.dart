@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:cut/models/cloud_data.dart';
+import 'package:cut/models/food.dart';
 import 'package:cut/models/food_entry.dart';
 import 'package:cut/models/user_profile.dart';
 import 'package:cut/services/cloud_sync_service.dart';
+import 'package:cut/services/food_search.dart';
 
 FoodEntry food(int id) => FoodEntry(
       id: id,
@@ -29,10 +32,19 @@ UserProfile person({
       allergies: const [],
     );
 
+/// The foods that ship with the app.
+final catalog = [
+  ...parseFoods(
+      File('assets/foods/foods.json').readAsStringSync(), FoodSource.common),
+  ...parseFoods(
+      File('assets/foods/foods_usda.json').readAsStringSync(), FoodSource.usda),
+];
+
 /// In-memory stand-in for Firestore.
 class FakeCloud implements CloudSyncService {
   final profiles = <String, UserProfile>{};
   final days = <String, Map<String, Map<String, dynamic>>>{};
+  final foods = <String, Map<String, Map<String, dynamic>>>{};
 
   /// Offline, Firestore uploads never complete and downloads fail.
   bool offline = false;
@@ -44,6 +56,7 @@ class FakeCloud implements CloudSyncService {
     return CloudData(
       profile: profiles[userId],
       days: {...?days[userId]},
+      foods: {...?foods[userId]},
     );
   }
 
@@ -52,9 +65,11 @@ class FakeCloud implements CloudSyncService {
     String userId, {
     UserProfile? profile,
     Map<String, Map<String, dynamic>> days = const {},
+    Map<String, Map<String, dynamic>> foods = const {},
   }) async {
     if (offline) return Completer<void>().future;
     if (profile != null) profiles[userId] = profile;
     this.days.putIfAbsent(userId, () => {}).addAll(days);
+    this.foods.putIfAbsent(userId, () => {}).addAll(foods);
   }
 }

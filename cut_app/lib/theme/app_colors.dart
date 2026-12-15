@@ -12,7 +12,6 @@ abstract final class AppColors {
   static const danger = Color(0xFFFF4D4D);
 
   static const text = Color(0xFFF0F0F0);
-  static const muted = Color(0xFF777777);
-  static const faint = Color(0xFF555555);
-  static const placeholder = Color(0xFF444444);
+  static const muted = Color(0xFFA0A0A0);
+  static const faint = Color(0xFF7D7D7D);
 }

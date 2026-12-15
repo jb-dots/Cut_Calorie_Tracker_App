@@ -12,6 +12,8 @@ class MacroEstimate {
 
 /// Rough split of a food's calories, for foods without macro data.
 class MacroEstimator {
+  static const _maxMacroGrams = 95;
+
   static const _starchy = [
     'rice', 'bread', 'pandesal', 'pasta', 'noodle', 'oat', 'cake', 'pancake',
     'cheesecake', 'pie', 'cookie', 'chips', 'fries', 'potato', 'camote',
@@ -40,7 +42,7 @@ class MacroEstimator {
 
     // Fats come last: in "tuna in oil" or "peanut butter" the other word says
     // more about the food.
-    final (double carbRatio, double fatRatio) = switch (name) {
+    var (double carbRatio, double fatRatio) = switch (name) {
       _ when _mentions(name, _starchy) => (0.65, 0.15),
       _ when _mentions(name, _meaty) => (0.1, 0.5),
       _ when _mentions(name, _rich) => (0.25, 0.6),
@@ -49,6 +51,19 @@ class MacroEstimator {
     };
 
     final calories = caloriesPer100 < 0 ? 0.0 : caloriesPer100;
+
+    // 100 g of food holds at most about 95 g of macros. Above 380 kcal that
+    // only works with enough fat, e.g. roughly half the calories of chips.
+    if (calories > 0) {
+      final minFatRatio = ((calories / 4 - _maxMacroGrams) /
+              (calories * (1 / 4 - 1 / 9)))
+          .clamp(0.0, 1.0);
+      if (minFatRatio > fatRatio) {
+        carbRatio *= (1 - minFatRatio) / (1 - fatRatio);
+        fatRatio = minFatRatio;
+      }
+    }
+
     return MacroEstimate(
       carbsPer100: _round1(calories * carbRatio / 4),
       fatsPer100: _round1(calories * fatRatio / 9),

@@ -1,0 +1,39 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Cut on laptop (Chrome, phone size)",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "cut_app",
+      "program": "lib/main.dart",
+      "deviceId": "chrome",
+      "toolArgs": [
+        "--web-port=5050",
+        "--web-browser-flag=--window-size=430,930"
+      ]
+    },
+    {
+      "name": "Cut on selected device",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "cut_app",
+      "program": "lib/main.dart"
+    },
+    {
+      "name": "Cut (profile, test speed on a phone)",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "cut_app",
+      "program": "lib/main.dart",
+      "flutterMode": "profile"
+    },
+    {
+      "name": "Cut tests",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "cut_app",
+      "program": "test"
+    }
+  ]
+}

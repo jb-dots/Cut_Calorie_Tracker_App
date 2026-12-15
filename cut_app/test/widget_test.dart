@@ -1,6 +1,7 @@
 import 'package:cut/main.dart';
 import 'package:cut/models/user_profile.dart';
 import 'package:cut/providers/calorie_provider.dart';
+import 'package:cut/providers/food_provider.dart';
 import 'package:cut/screens/main_nav_screen.dart';
 import 'package:cut/screens/onboarding_screen.dart';
 import 'package:cut/services/storage_service.dart';
@@ -8,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers.dart';
 
 void main() {
   Future<SharedPreferences> openApp(
@@ -23,7 +26,10 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          foodCatalogProvider.overrideWithValue(catalog),
+        ],
         child: const CutApp(),
       ),
     );
@@ -55,6 +61,52 @@ void main() {
     expect(find.byType(MainNavScreen), findsOneWidget);
     expect(find.text('Profile updated.'), findsOneWidget);
     expect(StorageService(prefs).loadProfile(kDefaultUserProfile).weightKg, 82);
+  });
+
+  testWidgets('Log a serving, edit it, delete it and undo', (tester) async {
+    await openApp(tester, onboarded: true);
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'white rice');
+    await tester.pumpAndSettle();
+    await tapButton(tester, 'White rice (cooked)');
+    await tester.tap(find.byTooltip('More'));
+    await tapButton(tester, 'ADD TO LOG');
+
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 × 1 cup (320 g)'), findsOneWidget);
+    expect(find.text('416'), findsOneWidget);
+
+    await tapButton(tester, 'White rice (cooked)');
+    await tester.enterText(find.byType(TextField), '1');
+    await tester.pump();
+    await tapButton(tester, 'SAVE CHANGES');
+    expect(find.text('1 cup (160 g)'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Delete entry'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 cup (160 g)'), findsNothing);
+    await tapButton(tester, 'UNDO');
+    expect(find.text('1 cup (160 g)'), findsOneWidget);
+  });
+
+  testWidgets('Add my own food from a label and log it', (tester) async {
+    await openApp(tester, onboarded: true);
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tapButton(tester, 'Add my own food');
+    for (final (i, text) in ['Mama adobo', '50', '120'].indexed) {
+      await tester.enterText(find.byType(TextField).at(i), text);
+    }
+    await tapButton(tester, 'SAVE FOOD');
+    expect(find.text('240 kcal per 100 g • macros are estimates'),
+        findsOneWidget);
+    await tapButton(tester, 'ADD TO LOG');
+
+    expect(find.text('MY FOODS'), findsOneWidget);
+    expect(find.text('RECENT'), findsOneWidget);
+    expect(find.text('120 kcal'), findsNWidgets(2));
   });
 
   testWidgets('Setup requires gender, goal and birthday', (tester) async {
