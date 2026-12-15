@@ -66,7 +66,7 @@ class _AuthFormState extends ConsumerState<AuthForm> {
     } catch (e) {
       messenger
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(_errorMessage(e))));
+        ..showSnackBar(SnackBar(content: Text(authErrorMessage(e))));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -121,7 +121,7 @@ class _AuthFormState extends ConsumerState<AuthForm> {
                       ),
                       const SizedBox(height: 24),
                       for (final field in widget.fields(_submit)) ...[
-                        field,
+                        AbsorbPointer(absorbing: _busy, child: field),
                         const SizedBox(height: 14),
                       ],
                       const SizedBox(height: 6),
@@ -235,16 +235,22 @@ class _OrDivider extends StatelessWidget {
 class EmailField extends StatelessWidget {
   final TextEditingController controller;
 
-  const EmailField({super.key, required this.controller});
+  /// Set when this is the last field of the form.
+  final VoidCallback? onSubmit;
+
+  const EmailField({super.key, required this.controller, this.onSubmit});
 
   @override
   Widget build(BuildContext context) {
+    final onSubmit = this.onSubmit;
     return FieldLabel(
       label: 'Email',
       child: TextFormField(
         controller: controller,
         keyboardType: TextInputType.emailAddress,
-        textInputAction: TextInputAction.next,
+        textInputAction:
+            onSubmit == null ? TextInputAction.next : TextInputAction.done,
+        onFieldSubmitted: onSubmit == null ? null : (_) => onSubmit(),
         autofillHints: const [AutofillHints.email],
         autocorrect: false,
         style: const TextStyle(color: AppColors.text),
@@ -317,7 +323,10 @@ class _PasswordFieldState extends State<PasswordField> {
   }
 }
 
-String _errorMessage(Object error) {
+String authErrorMessage(
+  Object error, {
+  String fallback = 'Sign-in failed. Try again.',
+}) {
   switch (error) {
     case AccountLoadException():
       return 'Could not load your account data. Check your internet and try again.';
@@ -334,7 +343,7 @@ String _errorMessage(Object error) {
         'network-request-failed' =>
           'No connection. Check your internet and try again.',
         'too-many-requests' => 'Too many tries. Wait a bit, then try again.',
-        _ => message ?? 'Sign-in failed. Try again.',
+        _ => message ?? fallback,
       };
     case PlatformException(:final code, :final message):
       final raw = '$code ${message ?? ''}'.toLowerCase();
@@ -345,6 +354,6 @@ String _errorMessage(Object error) {
           ? 'Google sign-in is not configured. Add SHA-1/SHA-256 in Firebase and download a fresh google-services.json.'
           : (message ?? 'Google sign-in failed. Try again.');
     default:
-      return 'Sign-in failed on this device. Try email sign-in.';
+      return fallback;
   }
 }

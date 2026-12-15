@@ -30,6 +30,13 @@ class FakeAccount extends AccountNotifier {
   final users = StreamController<User?>();
   final calls = <(String, String, bool)>[];
   Object? error;
+  final resets = <String>[];
+
+  @override
+  Future<void> sendPasswordReset(String email) async {
+    if (error case final error?) throw error;
+    resets.add(email);
+  }
 
   @override
   Future<void> signInWithEmail(
@@ -136,6 +143,24 @@ void main() {
 
     expect(account.calls.single.$3, isFalse);
     expect(find.byType(MainNavScreen), findsOneWidget);
+  });
+
+  testWidgets('Forgot password sends a link, and shows errors',
+      (tester) async {
+    await openApp(tester, onboarded: true);
+    await fill(tester, ['ana@example.com']);
+    await tap(tester, 'Forgot password?');
+
+    account.error = FirebaseAuthException(code: 'network-request-failed');
+    await tap(tester, 'Send link');
+    expect(find.text('No connection. Check your internet and try again.'),
+        findsOneWidget);
+
+    account.error = null;
+    await tap(tester, 'Send link');
+    expect(account.resets, ['ana@example.com']);
+    expect(find.text('Reset your password'), findsNothing);
+    expect(find.textContaining('a reset link is on its way'), findsOneWidget);
   });
 
   testWidgets('Guests do the setup and can still go to sign in',

@@ -123,6 +123,7 @@ cut_app/lib/
     ├── labeled_field.dart           # Shared text fields
     ├── loading_logo.dart            # Loading icon
     ├── profile_form.dart            # Form used by setup and the Profile tab
+    ├── reset_password_dialog.dart   # Forgot password
     └── section_card.dart            # Card container
 ```
 

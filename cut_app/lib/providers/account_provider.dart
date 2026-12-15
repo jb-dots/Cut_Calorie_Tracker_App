@@ -160,6 +160,18 @@ class AccountNotifier extends Notifier<String?> {
     await _connectOrSignOut(auth, credential, isNew: register);
   }
 
+  /// Succeeds even if [email] has no account, so that nobody can use this to
+  /// find out who has one.
+  Future<void> sendPasswordReset(String email) async {
+    try {
+      await ref
+          .read(firebaseAuthProvider)!
+          .sendPasswordResetEmail(email: email);
+    } on FirebaseAuthException catch (e) {
+      if (e.code != 'user-not-found') rethrow;
+    }
+  }
+
   /// Does nothing if the user closes the Google account picker.
   Future<void> signInWithGoogle() async {
     final auth = ref.read(firebaseAuthProvider)!;
