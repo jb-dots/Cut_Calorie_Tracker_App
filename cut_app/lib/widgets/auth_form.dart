@@ -91,13 +91,11 @@ class _AuthFormState extends ConsumerState<AuthForm> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: CutLogo(size: 72),
-                      ),
+                      const Center(child: CutLogo(size: 88)),
                       const SizedBox(height: 16),
                       Text(
                         widget.title,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontFamily: 'BebasNeue',
                           color: AppColors.accent,
@@ -109,6 +107,7 @@ class _AuthFormState extends ConsumerState<AuthForm> {
                       const SizedBox(height: 8),
                       Text(
                         widget.subtitle,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: AppColors.muted,
                           fontSize: 14,
