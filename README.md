@@ -94,9 +94,9 @@ cut_app/lib/
 │   └── food_provider.dart           # Food search, own foods, recent foods
 ├── screens/
 │   ├── splash_screen.dart           # Loading page
-│   ├── register_screen.dart         # Create an account (first page for new users)
+│   ├── register_screen.dart         # Create an account, after the setup
 │   ├── login_screen.dart            # Sign in
-│   ├── onboarding_screen.dart       # Profile setup, one question at a time
+│   ├── onboarding_screen.dart       # First page for new users: setup questions
 │   ├── main_nav_screen.dart         # Bottom nav: Home / Add / Profile
 │   ├── home_screen.dart             # Dashboard: ring, macros, water, log, history
 │   ├── add_food_screen.dart         # Search, barcode, recent foods

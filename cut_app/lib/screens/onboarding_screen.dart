@@ -12,7 +12,8 @@ import '../widgets/labeled_field.dart';
 
 enum _Step { goal, gender, birthday, body, allergies, result }
 
-/// First-run setup, one question at a time. Ends with the daily target.
+/// First-run setup, one question at a time. Ends with the daily target, then
+/// leads to registration unless the user has an account or is a guest.
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -76,8 +77,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
     setState(() => _saving = true);
     final onboarding = ref.read(onboardingCompleteProvider.notifier);
+    final authPage = ref.read(authPageProvider.notifier);
     await ref.read(userProfileProvider.notifier).updateProfile(_profile);
     await onboarding.setCompleted(true);
+    authPage.state = AuthPage.register;
   }
 
   @override
@@ -85,6 +88,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final isFirst = _step == _Step.goal;
     final canSignIn =
         ref.watch(firebaseReadyProvider) && ref.watch(accountProvider) == null;
+    final registersNext = canSignIn && !ref.watch(authBypassProvider);
 
     return PopScope(
       // The phone's back button goes to the previous question.
@@ -127,7 +131,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                     child: Column(
                       children: [
-                        _buildNextButton(),
+                        _buildNextButton(registersNext),
                         if (isFirst && canSignIn) ...[
                           const SizedBox(height: 8),
                           TextButton(
@@ -149,7 +153,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
-  Widget _buildNextButton() {
+  Widget _buildNextButton(bool registersNext) {
     return ElevatedButton(
       onPressed: _isAnswered && !_saving ? _next : null,
       style: ElevatedButton.styleFrom(
@@ -163,6 +167,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       child: Text(
         switch (_step) {
           _Step.allergies when _allergies.isEmpty => 'NO ALLERGIES',
+          _Step.result when registersNext => 'SAVE MY PLAN',
           _Step.result => 'START TRACKING',
           _ => 'NEXT',
         },

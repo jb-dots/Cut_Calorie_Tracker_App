@@ -91,28 +91,47 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> answerSetup(WidgetTester tester) async {
+    for (final label in [
+      'Cut', 'NEXT', 'Female', 'NEXT', //
+      'Choose your birthday', '1999', 'OK', 'NEXT',
+    ]) {
+      await tap(tester, label);
+    }
+    await tester.enterText(find.byType(TextField).at(0), '160');
+    await tester.enterText(find.byType(TextField).at(1), '60');
+    await tester.pump();
+    await tap(tester, 'NEXT');
+    await tap(tester, 'NO ALLERGIES');
+  }
+
   Future<void> fill(WidgetTester tester, List<String> values) async {
     for (final (i, value) in values.indexed) {
       await tester.enterText(find.byType(TextFormField).at(i), value);
     }
   }
 
-  testWidgets('Registering leads to the profile setup', (tester) async {
+  testWidgets('New users answer the questions, then register', (tester) async {
     // A new account must not depend on the database being reachable.
     cloud.offline = true;
     await openApp(tester);
+    expect(find.byType(OnboardingScreen), findsOneWidget);
+    await answerSetup(tester);
+    await tap(tester, 'SAVE MY PLAN');
     expect(find.byType(RegisterScreen), findsOneWidget);
 
     await fill(tester, [' ana@example.com ', 'secret1', 'secret1']);
     await tap(tester, 'CREATE ACCOUNT');
 
     expect(account.calls, [('ana@example.com', 'secret1', true)]);
-    expect(find.byType(OnboardingScreen), findsOneWidget);
+    expect(find.byType(MainNavScreen), findsOneWidget);
     await tester.pump(const Duration(seconds: 20));
   });
 
   testWidgets('Registration checks the fields first', (tester) async {
     await openApp(tester);
+    await answerSetup(tester);
+    await tap(tester, 'SAVE MY PLAN');
     await fill(tester, ['ana', '123', '124']);
     await tap(tester, 'CREATE ACCOUNT');
 
@@ -125,6 +144,8 @@ void main() {
   testWidgets('A taken email is explained', (tester) async {
     account.error = FirebaseAuthException(code: 'email-already-in-use');
     await openApp(tester);
+    await answerSetup(tester);
+    await tap(tester, 'SAVE MY PLAN');
     await fill(tester, ['ana@example.com', 'secret1', 'secret1']);
     await tap(tester, 'CREATE ACCOUNT');
 
@@ -137,7 +158,7 @@ void main() {
       (tester) async {
     cloud.profiles['ana'] = person();
     await openApp(tester);
-    await tap(tester, 'Sign in');
+    await tap(tester, 'I already have an account');
     await fill(tester, ['ana@example.com', 'secret1']);
     await tap(tester, 'SIGN IN');
 
@@ -163,14 +184,30 @@ void main() {
     expect(find.textContaining('a reset link is on its way'), findsOneWidget);
   });
 
-  testWidgets('Guests do the setup and can still go to sign in',
+  testWidgets('Guests answer the questions once', (tester) async {
+    await openApp(tester);
+    await answerSetup(tester);
+    await tap(tester, 'SAVE MY PLAN');
+    await tap(tester, 'Continue as guest');
+    expect(find.byType(MainNavScreen), findsOneWidget);
+  });
+
+  testWidgets('A guest without a profile is asked the questions',
       (tester) async {
     await openApp(tester);
-    await tap(tester, 'Continue as guest');
-    expect(find.byType(OnboardingScreen), findsOneWidget);
-
     await tap(tester, 'I already have an account');
     expect(find.byType(LoginScreen), findsOneWidget);
+    await tap(tester, 'Continue as guest');
+    await answerSetup(tester);
+    await tap(tester, 'START TRACKING');
+    expect(find.byType(MainNavScreen), findsOneWidget);
+  });
+
+  testWidgets('Creating an account from sign in starts with the questions',
+      (tester) async {
+    await openApp(tester, onboarded: true);
+    await tap(tester, 'Create an account');
+    expect(find.byType(OnboardingScreen), findsOneWidget);
   });
 
   testWidgets('Returning users see sign in, not registration', (tester) async {

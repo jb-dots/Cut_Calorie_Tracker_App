@@ -135,12 +135,17 @@ void _reloadLocalData(Ref ref) {
 
 class AccountLoadException implements Exception {}
 
-enum AuthPage { register, signIn }
+enum AuthPage { setup, register, signIn }
 
-/// Which page signed-out users see: registration the first time, sign-in once
-/// the app has been used.
-final authPageProvider = StateProvider<AuthPage>((ref) =>
-    ref.read(onboardingCompleteProvider) ? AuthPage.signIn : AuthPage.register);
+/// Which page signed-out users see. New users answer the setup questions, then
+/// register to save them. After signing out there is no profile left on the
+/// device, so that leads to sign-in.
+final authPageProvider = StateProvider<AuthPage>((ref) {
+  if (!ref.read(onboardingCompleteProvider)) return AuthPage.setup;
+  return ref.read(storageServiceProvider).hasProfile
+      ? AuthPage.register
+      : AuthPage.signIn;
+});
 
 class AccountNotifier extends Notifier<String?> {
   @override

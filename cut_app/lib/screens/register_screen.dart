@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/account_provider.dart';
 import '../widgets/auth_form.dart';
 
-/// The first page a new user sees. Setting up the profile comes after it.
+/// Comes after the setup questions, to save the answers to an account.
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
@@ -29,7 +29,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   Widget build(BuildContext context) {
     return AuthForm(
       title: 'Create your account',
-      subtitle: 'Back up your food log and use it on any device.',
+      subtitle: 'Last step! Save your plan and food log, and use them on any device.',
       fields: (submit) => [
         EmailField(controller: _email),
         PasswordField(

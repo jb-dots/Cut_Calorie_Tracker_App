@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/account_provider.dart';
+import '../providers/calorie_provider.dart';
 import '../theme/app_colors.dart';
 import '../widgets/auth_form.dart';
 import '../widgets/reset_password_dialog.dart';
@@ -70,7 +71,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
       switchQuestion: 'New to Cut?',
       switchLabel: 'Create an account',
-      switchTo: AuthPage.register,
+      // New users answer the setup questions first.
+      switchTo: ref.read(storageServiceProvider).hasProfile
+          ? AuthPage.register
+          : AuthPage.setup,
     );
   }
 }

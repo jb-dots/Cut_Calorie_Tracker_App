@@ -174,7 +174,7 @@ class _CutAppState extends ConsumerState<CutApp> with WidgetsBindingObserver {
     );
   }
 
-  /// Account first, then the profile setup, then the app.
+  /// New users: setup questions, then registration, then the app.
   Widget _home() {
     if (ref.watch(firebaseReadyProvider) && !ref.watch(authBypassProvider)) {
       final auth = ref.watch(authStateChangesProvider);
@@ -183,6 +183,7 @@ class _CutAppState extends ConsumerState<CutApp> with WidgetsBindingObserver {
       final user = auth.valueOrNull;
       if (user == null) {
         return switch (ref.watch(authPageProvider)) {
+          AuthPage.setup => const OnboardingScreen(),
           AuthPage.register => const RegisterScreen(),
           AuthPage.signIn => const LoginScreen(),
         };
@@ -190,6 +191,7 @@ class _CutAppState extends ConsumerState<CutApp> with WidgetsBindingObserver {
       // Signed in, but the account's data is still loading.
       if (user.uid != ref.watch(accountProvider)) return const SplashScreen();
     }
+    // Guests and accounts that do not have a profile yet.
     if (!ref.watch(onboardingCompleteProvider)) return const OnboardingScreen();
     return const MainNavScreen();
   }

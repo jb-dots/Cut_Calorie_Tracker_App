@@ -77,8 +77,9 @@
   <script>
     // The event comes slightly before the frame is visible. Flutter draws on
     // top of this page, so removing it a little late is not noticeable.
+    // Hot restart sends the event again, when the page is already gone.
     addEventListener('flutter-first-frame', () =>
-      setTimeout(() => document.getElementById('loading').remove(), 500));
+      setTimeout(() => document.getElementById('loading')?.remove(), 500));
   </script>
 
   <!--
