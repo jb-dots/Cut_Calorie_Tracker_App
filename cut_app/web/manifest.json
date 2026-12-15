@@ -1,11 +1,11 @@
 {
-    "name": "cut",
-    "short_name": "cut",
+    "name": "Cut",
+    "short_name": "Cut",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0E0E0E",
     "theme_color": "#0E0E0E",
-    "description": "A new Flutter project.",
+    "description": "Calorie and macro tracker with Filipino foods",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

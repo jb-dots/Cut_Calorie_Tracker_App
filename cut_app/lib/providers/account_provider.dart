@@ -135,6 +135,13 @@ void _reloadLocalData(Ref ref) {
 
 class AccountLoadException implements Exception {}
 
+enum AuthPage { register, signIn }
+
+/// Which page signed-out users see: registration the first time, sign-in once
+/// the app has been used.
+final authPageProvider = StateProvider<AuthPage>((ref) =>
+    ref.read(onboardingCompleteProvider) ? AuthPage.signIn : AuthPage.register);
+
 class AccountNotifier extends Notifier<String?> {
   @override
   String? build() => ref.read(storageServiceProvider).owner;
@@ -150,7 +157,7 @@ class AccountNotifier extends Notifier<String?> {
             email: email, password: password)
         : await auth.signInWithEmailAndPassword(
             email: email, password: password);
-    await _connectOrSignOut(auth, credential);
+    await _connectOrSignOut(auth, credential, isNew: register);
   }
 
   /// Does nothing if the user closes the Google account picker.
@@ -166,13 +173,20 @@ class AccountNotifier extends Notifier<String?> {
         idToken: tokens.idToken,
       ),
     );
-    await _connectOrSignOut(auth, credential);
+    await _connectOrSignOut(
+      auth,
+      credential,
+      isNew: credential.additionalUserInfo?.isNewUser ?? false,
+    );
   }
 
   Future<void> _connectOrSignOut(
-      FirebaseAuth auth, UserCredential credential) async {
+    FirebaseAuth auth,
+    UserCredential credential, {
+    required bool isNew,
+  }) async {
     try {
-      await connect(credential.user!.uid);
+      await connect(credential.user!.uid, isNew: isNew);
     } catch (_) {
       await auth.signOut();
       throw AccountLoadException();
@@ -181,12 +195,17 @@ class AccountNotifier extends Notifier<String?> {
 
   /// Links this device to [userId]: guest data joins the account, while data
   /// left by a different account is removed first.
-  Future<void> connect(String userId) async {
+  ///
+  /// A new account ([isNew]) has nothing to download, so registering does not
+  /// depend on the database being reachable.
+  Future<void> connect(String userId, {bool isNew = false}) async {
     final storage = ref.read(storageServiceProvider);
-    final data = await ref
-        .read(cloudSyncServiceProvider)!
-        .fetch(userId)
-        .timeout(_cloudTimeout);
+    final data = isNew
+        ? null
+        : await ref
+            .read(cloudSyncServiceProvider)!
+            .fetch(userId)
+            .timeout(_cloudTimeout);
 
     final previous = storage.owner;
     if (previous != null && previous != userId) await storage.clearUserData();
@@ -215,6 +234,12 @@ class AccountNotifier extends Notifier<String?> {
       // Not available on every platform.
     }
     await _clear();
+    await showSignIn();
+  }
+
+  /// Leaves guest mode and brings up the sign-in page.
+  Future<void> showSignIn() async {
+    ref.read(authPageProvider.notifier).state = AuthPage.signIn;
     await ref.read(authBypassProvider.notifier).setBypassed(false);
   }
 

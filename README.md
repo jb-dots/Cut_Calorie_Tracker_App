@@ -93,8 +93,10 @@ cut_app/lib/
 │   ├── calorie_provider.dart        # Log, water, profile, targets, current day
 │   └── food_provider.dart           # Food search, own foods, recent foods
 ├── screens/
-│   ├── onboarding_screen.dart       # First-run profile setup
-│   ├── login_screen.dart            # Sign in / continue as guest
+│   ├── splash_screen.dart           # Loading page
+│   ├── register_screen.dart         # Create an account (first page for new users)
+│   ├── login_screen.dart            # Sign in
+│   ├── onboarding_screen.dart       # Profile setup, after registering
 │   ├── main_nav_screen.dart         # Bottom nav: Home / Add / Profile
 │   ├── home_screen.dart             # Dashboard: ring, macros, water, log, history
 │   ├── add_food_screen.dart         # Search, barcode, recent foods
@@ -113,10 +115,13 @@ cut_app/lib/
 │   ├── day_key.dart                 # Key for storing a day
 │   └── format.dart                  # Number formatting and parsing
 └── widgets/
+    ├── auth_form.dart               # Layout shared by sign-in and registration
     ├── calorie_ring.dart            # Animated circular progress ring
+    ├── cut_logo.dart                # The logo
     ├── food_amount_sheet.dart       # Panel for choosing the amount
     ├── food_log_item.dart           # Log entry card
     ├── labeled_field.dart           # Shared text fields
+    ├── loading_logo.dart            # Loading icon
     ├── profile_form.dart            # Form used by setup and the Profile tab
     └── section_card.dart            # Card container
 ```

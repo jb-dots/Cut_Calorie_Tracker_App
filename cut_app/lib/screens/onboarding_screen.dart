@@ -13,7 +13,6 @@ class OnboardingScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final onboarding = ref.read(onboardingCompleteProvider.notifier);
     final profile = ref.read(userProfileProvider.notifier);
-    final authBypass = ref.read(authBypassProvider.notifier);
     final canSignIn =
         ref.watch(firebaseReadyProvider) && ref.watch(accountProvider) == null;
 
@@ -52,12 +51,8 @@ class OnboardingScreen extends ConsumerWidget {
                 SizedBox(
                   width: double.infinity,
                   child: TextButton(
-                    // Goes to the login screen; the profile then comes from
-                    // the account.
-                    onPressed: () async {
-                      await authBypass.setBypassed(false);
-                      await onboarding.setCompleted(true);
-                    },
+                    // The profile then comes from the account.
+                    onPressed: ref.read(accountProvider.notifier).showSignIn,
                     child: const Text('I already have an account'),
                   ),
                 ),

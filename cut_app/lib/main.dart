@@ -17,34 +17,39 @@ import 'services/storage_service.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_nav_screen.dart';
 import 'screens/onboarding_screen.dart';
+import 'screens/register_screen.dart';
+import 'screens/splash_screen.dart';
 import 'theme/app_colors.dart';
+import 'widgets/cut_logo.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+void main() {
+  // Keep the system's launch screen up until the logo is ready; otherwise it
+  // blinks when the loading page takes over.
+  final binding = WidgetsFlutterBinding.ensureInitialized()..deferFirstFrame();
+  CutLogo.preload().whenComplete(binding.allowFirstFrame);
+  runApp(const StartupApp(load: _loadApp));
+}
 
+/// Everything the app needs before its first real page.
+Future<List<Override>> _loadApp() async {
   final prefs = await SharedPreferences.getInstance();
   final foods = await loadFoodCatalog(rootBundle);
   final firebaseReady = await _initFirebaseSafe();
   if (firebaseReady) await _claimLocalData(StorageService(prefs));
 
-  runApp(
-    ProviderScope(
-      overrides: [
-        // Inject the real SharedPreferences instance
-        sharedPrefsProvider.overrideWithValue(prefs),
-        firebaseReadyProvider.overrideWithValue(firebaseReady),
-        foodCatalogProvider.overrideWithValue(foods),
-      ],
-      child: const CutApp(),
-    ),
-  );
+  return [
+    // Inject the real SharedPreferences instance
+    sharedPrefsProvider.overrideWithValue(prefs),
+    firebaseReadyProvider.overrideWithValue(firebaseReady),
+    foodCatalogProvider.overrideWithValue(foods),
+  ];
 }
 
 Future<bool> _initFirebaseSafe() async {
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
-    );
+    ).timeout(const Duration(seconds: 10));
     return true;
   } catch (_) {
     return false;
@@ -58,6 +63,65 @@ Future<void> _claimLocalData(StorageService storage) async {
   if (userId == null || storage.owner == userId) return;
   if (storage.owner != null) await storage.clearUserData();
   await storage.saveOwner(userId);
+}
+
+/// Shows the loading page until [load] is done, then fades into the app.
+class StartupApp extends StatefulWidget {
+  final Future<List<Override>> Function() load;
+
+  const StartupApp({super.key, required this.load});
+
+  @override
+  State<StartupApp> createState() => _StartupAppState();
+}
+
+class _StartupAppState extends State<StartupApp> {
+  /// One turn of the ring, so that a fast start does not just flicker.
+  static const _minimumTime = Duration(milliseconds: 1200);
+
+  List<Override>? _overrides;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final (overrides, _) =
+          await (widget.load(), Future<void>.delayed(_minimumTime)).wait;
+      if (mounted) setState(() => _overrides = overrides);
+    } catch (e) {
+      debugPrint('Startup failed: $e');
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  void _retry() {
+    setState(() => _failed = false);
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final overrides = _overrides;
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 300),
+        child: overrides == null
+            ? MaterialApp(
+                title: 'Cut',
+                debugShowCheckedModeBanner: false,
+                theme: _theme,
+                home: SplashScreen(onRetry: _failed ? _retry : null),
+              )
+            : ProviderScope(overrides: overrides, child: const CutApp()),
+      ),
+    );
+  }
 }
 
 class CutApp extends ConsumerStatefulWidget {
@@ -110,23 +174,24 @@ class _CutAppState extends ConsumerState<CutApp> with WidgetsBindingObserver {
     );
   }
 
+  /// Account first, then the profile setup, then the app.
   Widget _home() {
-    if (!ref.watch(onboardingCompleteProvider)) return const OnboardingScreen();
-    if (!ref.watch(firebaseReadyProvider) || ref.watch(authBypassProvider)) {
-      return const MainNavScreen();
-    }
+    if (ref.watch(firebaseReadyProvider) && !ref.watch(authBypassProvider)) {
+      final auth = ref.watch(authStateChangesProvider);
+      if (auth.isLoading) return const SplashScreen();
 
-    final accountId = ref.watch(accountProvider);
-    return ref.watch(authStateChangesProvider).when(
-          data: (user) {
-            if (user == null) return const LoginScreen();
-            // Signed in, but the account's data is still loading.
-            if (user.uid != accountId) return const _SplashGate();
-            return const MainNavScreen();
-          },
-          loading: () => const _SplashGate(),
-          error: (_, __) => const LoginScreen(),
-        );
+      final user = auth.valueOrNull;
+      if (user == null) {
+        return switch (ref.watch(authPageProvider)) {
+          AuthPage.register => const RegisterScreen(),
+          AuthPage.signIn => const LoginScreen(),
+        };
+      }
+      // Signed in, but the account's data is still loading.
+      if (user.uid != ref.watch(accountProvider)) return const SplashScreen();
+    }
+    if (!ref.watch(onboardingCompleteProvider)) return const OnboardingScreen();
+    return const MainNavScreen();
   }
 
   @override
@@ -134,70 +199,27 @@ class _CutAppState extends ConsumerState<CutApp> with WidgetsBindingObserver {
     return MaterialApp(
       title: 'Cut',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: AppColors.background,
-        colorScheme: const ColorScheme.dark(
-          primary: AppColors.accent,
-          surface: AppColors.surface,
-        ),
-        fontFamily: 'DMSans',
-        snackBarTheme: const SnackBarThemeData(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: AppColors.accent,
-          actionTextColor: AppColors.background,
-          contentTextStyle: TextStyle(
-            fontFamily: 'DMSans',
-            color: AppColors.background,
-          ),
-        ),
-      ),
+      theme: _theme,
       home: _home(),
     );
   }
 }
 
-class _SplashGate extends StatelessWidget {
-  const _SplashGate();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      backgroundColor: AppColors.background,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 132,
-              height: 132,
-              child: Image(
-                image: AssetImage('assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png'),
-                fit: BoxFit.contain,
-              ),
-            ),
-            SizedBox(height: 8),
-            Text(
-              'CUT',
-              style: TextStyle(
-                fontFamily: 'BebasNeue',
-                color: AppColors.accent,
-                fontSize: 38,
-                letterSpacing: 1.6,
-              ),
-            ),
-            SizedBox(height: 8),
-            SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                color: AppColors.accent,
-                strokeWidth: 2,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
+final _theme = ThemeData(
+  brightness: Brightness.dark,
+  scaffoldBackgroundColor: AppColors.background,
+  colorScheme: const ColorScheme.dark(
+    primary: AppColors.accent,
+    surface: AppColors.surface,
+  ),
+  fontFamily: 'DMSans',
+  snackBarTheme: const SnackBarThemeData(
+    behavior: SnackBarBehavior.floating,
+    backgroundColor: AppColors.accent,
+    actionTextColor: AppColors.background,
+    contentTextStyle: TextStyle(
+      fontFamily: 'DMSans',
+      color: AppColors.background,
+    ),
+  ),
+);

@@ -179,9 +179,7 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
             )
           else if (firebaseReady)
             ElevatedButton(
-              // Leaving guest mode brings up the login screen.
-              onPressed: () =>
-                  ref.read(authBypassProvider.notifier).setBypassed(false),
+              onPressed: ref.read(accountProvider.notifier).showSignIn,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.accent,
                 foregroundColor: AppColors.background,

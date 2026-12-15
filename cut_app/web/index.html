@@ -18,7 +18,8 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Calorie and macro tracker with Filipino foods">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -29,10 +30,58 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>cut</title>
+  <title>Cut</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Same look as lib/screens/splash_screen.dart, which takes over from it. -->
+  <style>
+    @font-face {
+      font-family: "BebasNeue";
+      src: url("assets/assets/fonts/BebasNeue-Regular.ttf");
+    }
+    body { margin: 0; background: #0E0E0E; }
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      color: #C8F135;
+      font: 48px/1 "BebasNeue", sans-serif;
+      letter-spacing: 4px;
+    }
+    #loading div { position: relative; width: 148px; height: 148px; }
+    #loading img {
+      position: absolute;
+      inset: 12%;
+      width: 76%;
+      height: 76%;
+      object-fit: cover;
+    }
+    #loading svg { animation: turn 1.2s linear infinite; }
+    @keyframes turn { to { transform: rotate(360deg); } }
+  </style>
 </head>
 <body>
+  <div id="loading" role="status" aria-label="Loading Cut">
+    <div>
+      <svg viewBox="0 0 148 148" fill="none" stroke-width="5" stroke-linecap="round">
+        <circle cx="74" cy="74" r="71.5" stroke="#2A2A2A"/>
+        <path d="M74 2.5A71.5 71.5 0 0 1 145.5 74" stroke="#C8F135"/>
+      </svg>
+      <img src="assets/assets/logo/Gemini_Generated_Image_nd1wcund1wcund1w.png" alt="">
+    </div>
+    <span>CUT</span>
+  </div>
+  <script>
+    // The event comes slightly before the frame is visible. Flutter draws on
+    // top of this page, so removing it a little late is not noticeable.
+    addEventListener('flutter-first-frame', () =>
+      setTimeout(() => document.getElementById('loading').remove(), 500));
+  </script>
+
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
