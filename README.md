@@ -96,7 +96,7 @@ cut_app/lib/
 │   ├── splash_screen.dart           # Loading page
 │   ├── register_screen.dart         # Create an account (first page for new users)
 │   ├── login_screen.dart            # Sign in
-│   ├── onboarding_screen.dart       # Profile setup, after registering
+│   ├── onboarding_screen.dart       # Profile setup, one question at a time
 │   ├── main_nav_screen.dart         # Bottom nav: Home / Add / Profile
 │   ├── home_screen.dart             # Dashboard: ring, macros, water, log, history
 │   ├── add_food_screen.dart         # Search, barcode, recent foods
@@ -115,14 +115,16 @@ cut_app/lib/
 │   ├── day_key.dart                 # Key for storing a day
 │   └── format.dart                  # Number formatting and parsing
 └── widgets/
+    ├── allergy_picker.dart          # Allergy chips
     ├── auth_form.dart               # Layout shared by sign-in and registration
+    ├── birthday_field.dart          # Birthday picker
     ├── calorie_ring.dart            # Animated circular progress ring
     ├── cut_logo.dart                # The logo
     ├── food_amount_sheet.dart       # Panel for choosing the amount
     ├── food_log_item.dart           # Log entry card
     ├── labeled_field.dart           # Shared text fields
     ├── loading_logo.dart            # Loading icon
-    ├── profile_form.dart            # Form used by setup and the Profile tab
+    ├── profile_form.dart            # Form on the Profile tab
     ├── reset_password_dialog.dart   # Forgot password
     └── section_card.dart            # Card container
 ```

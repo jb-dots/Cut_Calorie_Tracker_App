@@ -1,34 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../models/user_profile.dart';
 import '../theme/app_colors.dart';
+import '../utils/format.dart';
+import 'allergy_picker.dart';
+import 'birthday_field.dart';
 import 'labeled_field.dart';
 import 'section_card.dart';
 
-const _commonAllergies = [
-  'Peanuts',
-  'Tree nuts',
-  'Milk',
-  'Eggs',
-  'Fish',
-  'Shellfish',
-  'Soy',
-  'Wheat',
-  'Sesame',
-];
-
-/// Body details, goal and allergies. Used by the first-run setup and the
-/// Profile tab.
+/// Body details, goal and allergies, for editing on the Profile tab.
 class ProfileForm extends StatefulWidget {
-  /// Null during setup: the fields start empty so nothing is assumed.
-  final UserProfile? initial;
+  final UserProfile initial;
   final String saveLabel;
   final Future<void> Function(UserProfile profile) onSave;
 
   const ProfileForm({
     super.key,
-    this.initial,
+    required this.initial,
     required this.saveLabel,
     required this.onSave,
   });
@@ -40,27 +28,24 @@ class ProfileForm extends StatefulWidget {
 class _ProfileFormState extends State<ProfileForm> {
   final _weightController = TextEditingController();
   final _heightController = TextEditingController();
-  final _otherController = TextEditingController();
-  final _allergies = <String>{};
 
-  DateTime? _birthDate;
-  Gender? _gender;
-  GoalMode? _goalMode;
-  bool _noAllergies = false;
+  late DateTime _birthDate;
+  late Gender _gender;
+  late GoalMode _goalMode;
+  late Set<String> _allergies;
+  late bool _noAllergies;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     final initial = widget.initial;
-    if (initial == null) return;
-
     _weightController.text = initial.weightKg.toStringAsFixed(1);
     _heightController.text = initial.heightCm.toStringAsFixed(0);
     _birthDate = initial.birthDate;
     _gender = initial.gender;
     _goalMode = initial.goalMode;
-    _allergies.addAll(initial.allergies);
+    _allergies = initial.allergies.toSet();
     _noAllergies = initial.allergies.isEmpty;
   }
 
@@ -68,57 +53,16 @@ class _ProfileFormState extends State<ProfileForm> {
   void dispose() {
     _weightController.dispose();
     _heightController.dispose();
-    _otherController.dispose();
     super.dispose();
   }
 
-  Future<void> _pickBirthday() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _birthDate ?? DateTime(2000),
-      firstDate: DateTime(1920),
-      lastDate: DateTime.now(),
-      // Much quicker than paging back through the months.
-      initialDatePickerMode: DatePickerMode.year,
-    );
-    if (picked != null && mounted) setState(() => _birthDate = picked);
-  }
-
-  void _addOtherAllergy() {
-    final words = _otherController.text
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty);
-    if (words.isEmpty) return;
-    final name = words
-        .map((w) => w[0].toUpperCase() + w.substring(1).toLowerCase())
-        .join(' ');
-
-    setState(() {
-      _allergies.add(name);
-      _otherController.clear();
-    });
-  }
-
-  void _showError(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
-
   Future<void> _save() async {
-    final weight = double.tryParse(_weightController.text) ?? 0;
-    final height = double.tryParse(_heightController.text) ?? 0;
-    if (weight < 25 || weight > 300 || height < 100 || height > 240) {
-      _showError(
-          'Please enter valid values (weight 25-300 kg, height 100-240 cm).');
-      return;
-    }
-
-    final birthDate = _birthDate;
-    final gender = _gender;
-    final goalMode = _goalMode;
-    if (birthDate == null || gender == null || goalMode == null) {
-      _showError('Please choose your gender, goal and birthday.');
+    final weight = parseAmount(_weightController.text);
+    final height = parseAmount(_heightController.text);
+    final error = UserProfile.bodyError(weightKg: weight, heightCm: height);
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
       return;
     }
 
@@ -126,11 +70,11 @@ class _ProfileFormState extends State<ProfileForm> {
     setState(() => _saving = true);
     try {
       await widget.onSave(UserProfile(
-        weightKg: weight,
-        heightCm: height,
-        birthDate: birthDate,
-        gender: gender,
-        goalMode: goalMode,
+        weightKg: weight!,
+        heightCm: height!,
+        birthDate: _birthDate,
+        gender: _gender,
+        goalMode: _goalMode,
         allergies: _allergies.toList()..sort(),
       ));
     } finally {
@@ -174,7 +118,6 @@ class _ProfileFormState extends State<ProfileForm> {
   }
 
   Widget _buildDetails() {
-    final birthDate = _birthDate;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -218,37 +161,9 @@ class _ProfileFormState extends State<ProfileForm> {
         const SizedBox(height: 12),
         FieldLabel(
           label: 'Birthday',
-          child: InkWell(
-            onTap: _pickBirthday,
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.card,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.calendar_month,
-                    color: AppColors.accent,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    birthDate == null
-                        ? 'Choose your birthday'
-                        : DateFormat('MMM d, y').format(birthDate),
-                    style: TextStyle(
-                      color:
-                          birthDate == null ? AppColors.faint : AppColors.text,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          child: BirthdayField(
+            value: _birthDate,
+            onChanged: (value) => setState(() => _birthDate = value),
           ),
         ),
       ],
@@ -278,82 +193,15 @@ class _ProfileFormState extends State<ProfileForm> {
           onChanged: (value) {
             setState(() {
               _noAllergies = value;
-              if (value) _allergies.clear();
+              if (value) _allergies = {};
             });
           },
         ),
-        if (!_noAllergies) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final allergy in _commonAllergies)
-                FilterChip(
-                  label: Text(allergy),
-                  selected: _allergies.contains(allergy),
-                  selectedColor: AppColors.accent.withValues(alpha: 0.24),
-                  checkmarkColor: AppColors.accent,
-                  labelStyle: TextStyle(
-                    color: _allergies.contains(allergy)
-                        ? AppColors.text
-                        : AppColors.muted,
-                  ),
-                  side: const BorderSide(color: AppColors.border),
-                  backgroundColor: AppColors.card,
-                  onSelected: (selected) {
-                    setState(() {
-                      if (selected) {
-                        _allergies.add(allergy);
-                      } else {
-                        _allergies.remove(allergy);
-                      }
-                    });
-                  },
-                ),
-            ],
+        if (!_noAllergies)
+          AllergyPicker(
+            selected: _allergies,
+            onChanged: (value) => setState(() => _allergies = value),
           ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: LabeledTextField(
-                  label: 'Other allergy',
-                  controller: _otherController,
-                  hint: 'e.g. Shrimp paste',
-                ),
-              ),
-              const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: _addOtherAllergy,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  foregroundColor: AppColors.background,
-                  minimumSize: const Size(70, 46),
-                ),
-                child: const Text('Add'),
-              ),
-            ],
-          ),
-          if (_allergies.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final allergy in _allergies)
-                  InputChip(
-                    label: Text(allergy),
-                    onDeleted: () => setState(() => _allergies.remove(allergy)),
-                    backgroundColor: AppColors.card,
-                    side: const BorderSide(color: AppColors.border),
-                    labelStyle: const TextStyle(color: AppColors.text),
-                    deleteIconColor: AppColors.muted,
-                  ),
-              ],
-            ),
-          ],
-        ],
       ],
     );
   }
@@ -379,9 +227,9 @@ class _SectionTitle extends StatelessWidget {
 
 class _Dropdown<T> extends StatelessWidget {
   final String label;
-  final T? value;
+  final T value;
   final Map<T, String> options;
-  final ValueChanged<T?> onChanged;
+  final ValueChanged<T> onChanged;
 
   const _Dropdown({
     required this.label,
@@ -403,7 +251,6 @@ class _Dropdown<T> extends StatelessWidget {
         ),
         child: DropdownButton<T>(
           value: value,
-          hint: const Text('Choose', style: TextStyle(color: AppColors.faint)),
           items: [
             for (final MapEntry(key: option, value: name) in options.entries)
               DropdownMenuItem(value: option, child: Text(name)),
@@ -416,7 +263,9 @@ class _Dropdown<T> extends StatelessWidget {
             color: AppColors.text,
             fontSize: 14,
           ),
-          onChanged: onChanged,
+          onChanged: (value) {
+            if (value != null) onChanged(value);
+          },
         ),
       ),
     );

@@ -109,31 +109,54 @@ void main() {
     expect(find.text('120 kcal'), findsNWidgets(2));
   });
 
-  testWidgets('Setup requires gender, goal and birthday', (tester) async {
+  testWidgets('Setup asks one thing at a time and needs every answer',
+      (tester) async {
     final prefs = await openApp(tester, onboarded: false);
-    await tester.enterText(find.byType(TextField).at(0), '60');
-    await tester.enterText(find.byType(TextField).at(1), '160');
-    await tapButton(tester, 'SAVE AND START');
-    expect(find.byType(OnboardingScreen), findsOneWidget);
 
-    for (final choice in ['Female', 'Bulk']) {
-      final dropdown = find.text('Choose').first;
-      await tester.ensureVisible(dropdown);
-      await tester.pumpAndSettle();
-      await tester.tap(dropdown, warnIfMissed: false);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(choice).last);
-      await tester.pumpAndSettle();
-    }
+    // Without an answer the button does nothing.
+    await tapButton(tester, 'NEXT');
+    expect(find.text('What is your goal?'), findsOneWidget);
+
+    await tapButton(tester, 'Bulk');
+    await tapButton(tester, 'NEXT');
+    await tapButton(tester, 'Female');
+    await tapButton(tester, 'NEXT');
+
+    // Going back keeps the answers.
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('What is your gender?'), findsOneWidget);
+    await tapButton(tester, 'NEXT');
+
     await tapButton(tester, 'Choose your birthday');
     await tapButton(tester, '1999');
     await tapButton(tester, 'OK');
-    await tapButton(tester, 'SAVE AND START');
+    await tapButton(tester, 'NEXT');
+
+    await tester.enterText(find.byType(TextField).at(0), '16');
+    await tester.enterText(find.byType(TextField).at(1), '60');
+    await tester.pump();
+    await tapButton(tester, 'NEXT');
+    expect(find.text('Enter a height between 100 and 240 cm.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), '160');
+    await tester.pump();
+    await tapButton(tester, 'NEXT');
+
+    await tapButton(tester, 'Peanuts');
+    await tester.enterText(find.byType(TextField), 'shrimp paste');
+    await tapButton(tester, 'Add');
+    await tapButton(tester, 'NEXT');
+    expect(find.text('Your daily target'), findsOneWidget);
+    expect(find.byType(OnboardingScreen), findsOneWidget);
+    await tapButton(tester, 'START TRACKING');
 
     expect(find.byType(MainNavScreen), findsOneWidget);
     final profile = StorageService(prefs).loadProfile(kDefaultUserProfile);
     expect(profile.gender, Gender.female);
     expect(profile.goalMode, GoalMode.bulk);
     expect(profile.birthDate.year, 1999);
+    expect(profile.heightCm, 160);
+    expect(profile.weightKg, 60);
+    expect(profile.allergies, ['Peanuts', 'Shrimp Paste']);
   });
 }

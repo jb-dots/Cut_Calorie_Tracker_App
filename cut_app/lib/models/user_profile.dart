@@ -50,6 +50,17 @@ class UserProfile {
     required this.allergies,
   });
 
+  /// What is wrong with the typed values, or null if they are fine.
+  static String? bodyError({double? weightKg, double? heightCm}) {
+    if (heightCm == null || heightCm < 100 || heightCm > 240) {
+      return 'Enter a height between 100 and 240 cm.';
+    }
+    if (weightKg == null || weightKg < 25 || weightKg > 300) {
+      return 'Enter a weight between 25 and 300 kg.';
+    }
+    return null;
+  }
+
   int get age {
     final now = DateTime.now();
     var years = now.year - birthDate.year;

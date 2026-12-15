@@ -181,8 +181,7 @@ final authBypassProvider =
 // ---------------------------------------------------------------------------
 
 /// Mifflin-St Jeor with a light activity factor, adjusted for the goal.
-final dailyTargetProvider = Provider<double>((ref) {
-  final profile = ref.watch(userProfileProvider);
+double dailyTargetFor(UserProfile profile) {
   final age = profile.age.clamp(15, 90);
 
   final genderOffset = profile.gender == Gender.male ? 5.0 : -161.0;
@@ -197,7 +196,10 @@ final dailyTargetProvider = Provider<double>((ref) {
   };
 
   return adjusted.clamp(1200, 4200);
-});
+}
+
+final dailyTargetProvider =
+    Provider<double>((ref) => dailyTargetFor(ref.watch(userProfileProvider)));
 
 /// Daily grams: 1.6 g of protein per kg of body weight (at most 35% of the
 /// calories), 30% of the calories from fat, and the rest from carbs.
