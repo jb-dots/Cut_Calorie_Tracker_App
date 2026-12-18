@@ -121,6 +121,7 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
   Widget build(BuildContext context) {
     final firebaseReady = ref.watch(firebaseReadyProvider);
     final user = ref.watch(authStateChangesProvider).valueOrNull;
+    final isAdmin = ref.watch(isAdminProvider);
     final syncStatus = ref.watch(syncProvider);
 
     final String details;
@@ -145,13 +146,21 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Cloud account',
-                  style: TextStyle(
-                    color: AppColors.text,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      'Cloud account',
+                      style: TextStyle(
+                        color: AppColors.text,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (isAdmin) const _AdminBadge(),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -187,6 +196,31 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
               child: const Text('SIGN IN'),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _AdminBadge extends StatelessWidget {
+  const _AdminBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.accent.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: AppColors.accent),
+      ),
+      child: const Text(
+        'ADMIN',
+        style: TextStyle(
+          color: AppColors.accent,
+          fontSize: 10,
+          letterSpacing: 1.2,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }

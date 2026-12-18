@@ -9,6 +9,8 @@ import '../models/cloud_data.dart';
 import '../models/food.dart';
 import '../models/food_entry.dart';
 import '../models/user_profile.dart';
+import '../models/workout.dart';
+import '../models/workout_log.dart';
 import '../utils/day_key.dart';
 
 /// Local storage. This is the source of truth; the cloud is a backup of it.
@@ -25,6 +27,8 @@ class StorageService {
   static const _keyUnsyncedProfile = 'cutUnsyncedProfile';
   static const _keyFoods = 'cutUserFoods';
   static const _keyUnsyncedFoods = 'cutUnsyncedFoods';
+  static const _keyRoutine = 'cutWorkoutRoutine';
+  static const _keySessions = 'cutWorkoutSessions';
 
   // Written by the first app versions; only read to migrate.
   static const _keyLegacyLog = 'cutLog';
@@ -155,6 +159,47 @@ class StorageService {
   Set<String> get _unsyncedFoods =>
       (_prefs.getStringList(_keyUnsyncedFoods) ?? const []).toSet();
 
+  // ── Workout routine ───────────────────────────────────────────────────────
+
+  /// Kept on this device only, for now.
+  WorkoutRoutine? loadRoutine() {
+    final raw = _prefs.getString(_keyRoutine);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return WorkoutRoutine.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveRoutine(WorkoutRoutine? routine) => routine == null
+      ? _prefs.remove(_keyRoutine)
+      : _prefs.setString(_keyRoutine, jsonEncode(routine.toJson()));
+
+  // ── Workout history ───────────────────────────────────────────────────────
+
+  /// Newest first. Kept on this device only, for now.
+  List<WorkoutSession> loadSessions() {
+    final sessions = <WorkoutSession>[];
+    try {
+      final decoded = jsonDecode(_prefs.getString(_keySessions) ?? '[]');
+      for (final json in decoded as List<dynamic>) {
+        try {
+          sessions.add(
+              WorkoutSession.fromJson(Map<String, dynamic>.from(json as Map)));
+        } catch (_) {
+          // Skip an unreadable session and keep the rest.
+        }
+      }
+    } catch (_) {
+      // Unreadable history: start over.
+    }
+    return sessions..sort((a, b) => b.id.compareTo(a.id));
+  }
+
+  Future<void> saveSessions(List<WorkoutSession> sessions) => _prefs.setString(
+      _keySessions, jsonEncode([for (final s in sessions) s.toJson()]));
+
   // ── Profile and flags ─────────────────────────────────────────────────────
 
   bool get hasProfile => _prefs.containsKey(_keyProfile);
@@ -202,6 +247,8 @@ class StorageService {
       _prefs.remove(_keyOwner),
       _prefs.remove(_keyProfile),
       _prefs.remove(_keyFoods),
+      _prefs.remove(_keyRoutine),
+      _prefs.remove(_keySessions),
       _prefs.remove(_keyUnsyncedFoods),
       _prefs.remove(_keyLegacyLog),
       _prefs.remove(_keyLegacyDate),
@@ -251,8 +298,8 @@ class StorageService {
   }) async {
     final currentFoods = _loadFoods();
     final unsyncedFoods = _unsyncedFoods
-      ..removeWhere((id) =>
-          jsonEncode(foods[id]) == jsonEncode(currentFoods[id]));
+      ..removeWhere(
+          (id) => jsonEncode(foods[id]) == jsonEncode(currentFoods[id]));
     final history = _loadHistory();
     final unsynced = unsyncedDays()
       ..removeWhere((day) =>

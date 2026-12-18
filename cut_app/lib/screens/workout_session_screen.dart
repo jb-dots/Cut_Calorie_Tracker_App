@@ -1,0 +1,400 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/workout.dart';
+import '../models/workout_log.dart';
+import '../providers/calorie_provider.dart';
+import '../providers/workout_provider.dart';
+import '../services/progression.dart';
+import '../theme/app_colors.dart';
+import '../utils/format.dart';
+import '../widgets/labeled_field.dart';
+
+/// One set being filled in.
+class _SetEntry {
+  final TextEditingController weight;
+  final TextEditingController reps;
+  bool done = false;
+
+  _SetEntry({String weight = '', String reps = ''})
+      : weight = TextEditingController(text: weight),
+        reps = TextEditingController(text: reps);
+
+  void dispose() {
+    weight.dispose();
+    reps.dispose();
+  }
+}
+
+/// Logs one workout: the weight and reps of every set, with what the user did
+/// last time shown for reference.
+class WorkoutSessionScreen extends ConsumerStatefulWidget {
+  final RoutineDay day;
+
+  const WorkoutSessionScreen({super.key, required this.day});
+
+  @override
+  ConsumerState<WorkoutSessionScreen> createState() =>
+      _WorkoutSessionScreenState();
+}
+
+class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
+  late final List<List<_SetEntry>> _entries;
+  late final List<LoggedExercise?> _last;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final sessions = ref.read(sessionsProvider);
+    _last = [
+      for (final e in widget.day.exercises) lastTime(sessions, e.exerciseId),
+    ];
+    _entries = [
+      for (final (i, e) in widget.day.exercises.indexed)
+        [
+          for (var s = 0; s < e.sets; s++)
+            // Start from the weight used last time.
+            _SetEntry(weight: _startingWeight(_last[i], s)),
+        ],
+    ];
+  }
+
+  static String _startingWeight(LoggedExercise? last, int setIndex) {
+    if (last == null) return '';
+    final sets = last.sets;
+    final weight = sets[setIndex < sets.length ? setIndex : sets.length - 1]
+        .weightKg;
+    return weight > 0 ? formatAmount(weight) : '';
+  }
+
+  @override
+  void dispose() {
+    for (final sets in _entries) {
+      for (final entry in sets) {
+        entry.dispose();
+      }
+    }
+    super.dispose();
+  }
+
+  bool get _anyDone => _entries.any((sets) => sets.any((s) => s.done));
+
+  void _toggle(_SetEntry entry) {
+    final reps = int.tryParse(entry.reps.text.trim());
+    if (!entry.done && (reps == null || reps <= 0)) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Enter the reps first.')));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => entry.done = !entry.done);
+  }
+
+  Future<void> _finish() async {
+    final exercises = <LoggedExercise>[];
+    for (final (i, planned) in widget.day.exercises.indexed) {
+      final sets = [
+        for (final entry in _entries[i])
+          if (entry.done)
+            LoggedSet(
+              weightKg: (parseAmount(entry.weight.text) ?? 0).clamp(0, 1000),
+              reps: int.parse(entry.reps.text.trim()),
+            ),
+      ];
+      if (sets.isNotEmpty) {
+        exercises.add(LoggedExercise(
+          exerciseId: planned.exerciseId,
+          name: planned.name,
+          sets: sets,
+        ));
+      }
+    }
+    if (exercises.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+            const SnackBar(content: Text('Tick off at least one set.')));
+      return;
+    }
+
+    setState(() => _saving = true);
+    final now = ref.read(clockProvider)();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await ref.read(sessionsProvider.notifier).add(WorkoutSession(
+          id: now.microsecondsSinceEpoch,
+          finishedAt: now,
+          dayName: widget.day.name,
+          exercises: exercises,
+        ));
+    navigator.pop();
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Workout saved.')));
+  }
+
+  Future<bool> _confirmLeave() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Leave this workout?'),
+        content: const Text('The sets you ticked off will not be saved.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep going'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Leave'),
+          ),
+        ],
+      ),
+    );
+    return leave ?? false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_anyDone || _saving,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final navigator = Navigator.of(context);
+        if (await _confirmLeave()) navigator.pop();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          tooltip: 'Close',
+                          icon: const Icon(Icons.close),
+                          color: AppColors.text,
+                        ),
+                        Expanded(
+                          child: Text(
+                            widget.day.name.toUpperCase(),
+                            style: const TextStyle(
+                              fontFamily: 'BebasNeue',
+                              color: AppColors.text,
+                              fontSize: 26,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                      children: [
+                        for (final (i, e) in widget.day.exercises.indexed) ...[
+                          _ExerciseLog(
+                            exercise: e,
+                            last: _last[i],
+                            sets: _entries[i],
+                            onToggle: _toggle,
+                            onEdited: (entry) =>
+                                setState(() => entry.done = false),
+                            onAddSet: () =>
+                                setState(() => _entries[i].add(_SetEntry())),
+                            onRemoveSet: _entries[i].length <= 1
+                                ? null
+                                : () => setState(
+                                    () => _entries[i].removeLast().dispose()),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                    child: ElevatedButton(
+                      onPressed: _saving ? null : _finish,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.accent,
+                        foregroundColor: AppColors.background,
+                        disabledBackgroundColor: AppColors.border,
+                        minimumSize: const Size.fromHeight(50),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'FINISH WORKOUT',
+                        style: TextStyle(
+                          fontFamily: 'BebasNeue',
+                          fontSize: 18,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExerciseLog extends StatelessWidget {
+  final RoutineExercise exercise;
+  final LoggedExercise? last;
+  final List<_SetEntry> sets;
+  final ValueChanged<_SetEntry> onToggle;
+  final ValueChanged<_SetEntry> onEdited;
+  final VoidCallback onAddSet;
+  final VoidCallback? onRemoveSet;
+
+  const _ExerciseLog({
+    required this.exercise,
+    required this.last,
+    required this.sets,
+    required this.onToggle,
+    required this.onEdited,
+    required this.onAddSet,
+    required this.onRemoveSet,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final timed = exercise.reps.endsWith('s');
+    final last = this.last;
+    final suggestion = suggestedWeightKg(last, exercise);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            exercise.name,
+            style: const TextStyle(
+              color: AppColors.text,
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Goal: ${exercise.sets} × ${exercise.reps}'
+            '${timed ? '' : ' reps'}',
+            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
+          if (last != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              'Last time: ${describeSets(last, timed: timed)}',
+              style: const TextStyle(color: AppColors.muted, fontSize: 12),
+            ),
+          ],
+          if (suggestion != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              'You hit the top of the range. Try ${formatAmount(suggestion)} '
+              'kg today.',
+              style: const TextStyle(color: AppColors.accent, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 10),
+          for (final (i, entry) in sets.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Text(
+                      '${i + 1}',
+                      style: const TextStyle(
+                        fontFamily: 'BebasNeue',
+                        color: AppColors.accent,
+                        fontSize: 20,
+                      ),
+                    ),
+                  ),
+                  if (!timed) ...[
+                    Expanded(child: _numberField(entry.weight, 'kg', entry)),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: _numberField(
+                      entry.reps,
+                      timed ? 'seconds' : 'reps',
+                      entry,
+                      whole: true,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Checkbox(
+                    value: entry.done,
+                    onChanged: (_) => onToggle(entry),
+                    activeColor: AppColors.accent,
+                    checkColor: AppColors.background,
+                    side: const BorderSide(color: AppColors.muted, width: 1.5),
+                  ),
+                ],
+              ),
+            ),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: onAddSet,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add set'),
+              ),
+              if (onRemoveSet != null)
+                TextButton(
+                  onPressed: onRemoveSet,
+                  style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+                  child: const Text('Remove last'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _numberField(
+    TextEditingController controller,
+    String hint,
+    _SetEntry entry, {
+    bool whole = false,
+  }) {
+    return TextField(
+      controller: controller,
+      // Editing a set that was ticked off means it needs ticking again.
+      onChanged: (_) {
+        if (entry.done) onEdited(entry);
+      },
+      keyboardType: TextInputType.numberWithOptions(decimal: !whole),
+      textAlign: TextAlign.center,
+      style: const TextStyle(color: AppColors.text),
+      decoration: appInputDecoration(hint),
+    );
+  }
+}

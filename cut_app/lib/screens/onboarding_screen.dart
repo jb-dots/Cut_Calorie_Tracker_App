@@ -9,6 +9,7 @@ import '../utils/format.dart';
 import '../widgets/allergy_picker.dart';
 import '../widgets/birthday_field.dart';
 import '../widgets/labeled_field.dart';
+import '../widgets/question_step.dart';
 
 enum _Step { goal, gender, birthday, body, allergies, result }
 
@@ -182,13 +183,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Widget _buildStep() {
     return switch (_step) {
-      _Step.goal => _Question(
+      _Step.goal => QuestionStep(
           title: 'What is your goal?',
           subtitle: 'Welcome to Cut! A few quick questions will set your daily '
               'calories.',
           children: [
             for (final goal in GoalMode.values)
-              _Choice(
+              ChoiceCard(
                 icon: switch (goal) {
                   GoalMode.cut => Icons.trending_down,
                   GoalMode.maintain => Icons.trending_flat,
@@ -205,12 +206,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ),
           ],
         ),
-      _Step.gender => _Question(
+      _Step.gender => QuestionStep(
           title: 'What is your gender?',
           subtitle: 'The calorie formula uses it to estimate what you burn.',
           children: [
             for (final gender in Gender.values)
-              _Choice(
+              ChoiceCard(
                 icon: switch (gender) {
                   Gender.male => Icons.male,
                   Gender.female => Icons.female,
@@ -221,7 +222,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ),
           ],
         ),
-      _Step.birthday => _Question(
+      _Step.birthday => QuestionStep(
           title: 'When were you born?',
           subtitle: 'The calories you need change with age.',
           children: [
@@ -231,7 +232,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             ),
           ],
         ),
-      _Step.body => _Question(
+      _Step.body => QuestionStep(
           title: 'How tall and heavy are you?',
           subtitle: 'An estimate is fine. You can update it any time.',
           children: [
@@ -259,7 +260,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             ],
           ],
         ),
-      _Step.allergies => _Question(
+      _Step.allergies => QuestionStep(
           title: 'Any food allergies?',
           subtitle: 'Saved to your profile for your own reference.',
           children: [
@@ -274,7 +275,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _buildResult() {
-    return _Question(
+    return QuestionStep(
       title: 'Your daily target',
       subtitle: switch (_goal!) {
         GoalMode.cut => 'A steady pace for losing weight.',
@@ -353,130 +354,6 @@ class _Progress extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Question extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final List<Widget> children;
-
-  const _Question({
-    required this.title,
-    required this.subtitle,
-    required this.children,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontFamily: 'BebasNeue',
-            color: AppColors.text,
-            fontSize: 38,
-            letterSpacing: 1.2,
-            height: 1.05,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          subtitle,
-          style: const TextStyle(
-            color: AppColors.muted,
-            fontSize: 14,
-            height: 1.4,
-          ),
-        ),
-        const SizedBox(height: 24),
-        ...children,
-      ],
-    );
-  }
-}
-
-class _Choice extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String? details;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _Choice({
-    required this.icon,
-    required this.label,
-    this.details,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final details = this.details;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Semantics(
-        button: true,
-        selected: selected,
-        child: Material(
-          color: selected
-              ? AppColors.accent.withValues(alpha: 0.12)
-              : AppColors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(
-              color: selected ? AppColors.accent : AppColors.border,
-              width: 1.5,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Row(
-                children: [
-                  Icon(
-                    icon,
-                    size: 28,
-                    color: selected ? AppColors.accent : AppColors.muted,
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: const TextStyle(
-                            color: AppColors.text,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        if (details != null) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            details,
-                            style: const TextStyle(
-                              color: AppColors.muted,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

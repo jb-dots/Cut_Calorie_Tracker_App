@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
@@ -9,6 +10,7 @@ import '../models/cloud_data.dart';
 import '../services/cloud_sync_service.dart';
 import 'calorie_provider.dart';
 import 'food_provider.dart';
+import 'workout_provider.dart';
 
 const _cloudTimeout = Duration(seconds: 15);
 
@@ -24,6 +26,28 @@ final authStateChangesProvider = StreamProvider<User?>((ref) {
   if (auth == null) return const Stream.empty();
   return auth.authStateChanges();
 });
+
+/// Accounts that are admins. Only the app checks this for now: no
+/// Firestore rule gives admins extra access. If one ever does, check the
+/// same things in the rule (verified email, Google sign-in) and keep the two
+/// lists in step.
+const _adminEmails = {'dutarojohnbenedic@gmail.com'};
+
+/// Admins must have signed in with Google and have a verified email. Anyone
+/// can register an email and password under an address they do not own, so
+/// the address alone proves nothing.
+bool isAdminUser(User? user) {
+  final email = user?.email?.toLowerCase();
+  return user != null &&
+      email != null &&
+      _adminEmails.contains(email) &&
+      user.emailVerified &&
+      user.providerData.any((info) => info.providerId == 'google.com');
+}
+
+final isAdminProvider = Provider<bool>(
+  (ref) => isAdminUser(ref.watch(authStateChangesProvider).valueOrNull),
+);
 
 final cloudSyncServiceProvider = Provider<CloudSyncService?>((ref) {
   if (!ref.watch(firebaseReadyProvider)) return null;
@@ -127,6 +151,8 @@ void _reloadLocalData(Ref ref) {
   ref.invalidate(foodLogProvider);
   ref.invalidate(waterIntakeProvider);
   ref.invalidate(userFoodsProvider);
+  ref.invalidate(routineProvider);
+  ref.invalidate(sessionsProvider);
 }
 
 // ---------------------------------------------------------------------------
@@ -134,6 +160,9 @@ void _reloadLocalData(Ref ref) {
 // ---------------------------------------------------------------------------
 
 class AccountLoadException implements Exception {}
+
+/// The user closed the Google account picker.
+class _GoogleSignInClosed implements Exception {}
 
 enum AuthPage { setup, register, signIn }
 
@@ -180,20 +209,38 @@ class AccountNotifier extends Notifier<String?> {
   /// Does nothing if the user closes the Google account picker.
   Future<void> signInWithGoogle() async {
     final auth = ref.read(firebaseAuthProvider)!;
-    final account = await GoogleSignIn().signIn();
-    if (account == null) return;
-
-    final tokens = await account.authentication;
-    final credential = await auth.signInWithCredential(
-      GoogleAuthProvider.credential(
-        accessToken: tokens.accessToken,
-        idToken: tokens.idToken,
-      ),
-    );
+    final UserCredential credential;
+    try {
+      credential = kIsWeb
+          // The browser has its own Google popup, which needs no client id.
+          ? await auth.signInWithPopup(GoogleAuthProvider())
+          : await _signInWithGoogleApp(auth);
+    } on _GoogleSignInClosed {
+      return;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'popup-closed-by-user' ||
+          e.code == 'cancelled-popup-request') {
+        return;
+      }
+      rethrow;
+    }
     await _connectOrSignOut(
       auth,
       credential,
       isNew: credential.additionalUserInfo?.isNewUser ?? false,
+    );
+  }
+
+  Future<UserCredential> _signInWithGoogleApp(FirebaseAuth auth) async {
+    final account = await GoogleSignIn().signIn();
+    if (account == null) throw _GoogleSignInClosed();
+
+    final tokens = await account.authentication;
+    return auth.signInWithCredential(
+      GoogleAuthProvider.credential(
+        accessToken: tokens.accessToken,
+        idToken: tokens.idToken,
+      ),
     );
   }
 
@@ -204,7 +251,9 @@ class AccountNotifier extends Notifier<String?> {
   }) async {
     try {
       await connect(credential.user!.uid, isNew: isNew);
-    } catch (_) {
+    } catch (e, stack) {
+      // The user only sees a general message; the cause goes to the console.
+      debugPrint('Account load failed: $e\n$stack');
       await auth.signOut();
       throw AccountLoadException();
     }
@@ -244,11 +293,13 @@ class AccountNotifier extends Notifier<String?> {
 
   Future<void> signOut() async {
     await ref.read(firebaseAuthProvider)?.signOut();
-    try {
-      // Otherwise Google silently picks the same account next time.
-      await GoogleSignIn().signOut();
-    } catch (_) {
-      // Not available on every platform.
+    if (!kIsWeb) {
+      try {
+        // Otherwise Google silently picks the same account next time.
+        await GoogleSignIn().signOut();
+      } catch (_) {
+        // Not available on every platform.
+      }
     }
     await _clear();
     await showSignIn();

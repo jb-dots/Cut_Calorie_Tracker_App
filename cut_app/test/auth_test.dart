@@ -17,12 +17,32 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers.dart';
 
+class FakeProvider extends Fake implements UserInfo {
+  @override
+  final String providerId;
+
+  FakeProvider(this.providerId);
+}
+
 class FakeUser extends Fake implements User {
   @override
-  String get uid => 'ana';
+  final String uid;
 
   @override
-  String? get email => 'ana@example.com';
+  final String? email;
+
+  @override
+  final bool emailVerified;
+
+  @override
+  final List<UserInfo> providerData;
+
+  FakeUser({
+    this.uid = 'ana',
+    this.email = 'ana@example.com',
+    this.emailVerified = false,
+    this.providerData = const [],
+  });
 }
 
 /// Real account logic, with Firebase Auth itself replaced.
@@ -48,6 +68,14 @@ class FakeAccount extends AccountNotifier {
     if (error case final error?) throw error;
     users.add(FakeUser());
     await connect('ana', isNew: register);
+  }
+
+  @override
+  Future<void> signInWithGoogle() async {
+    calls.add(('google', '', false));
+    if (error case final error?) throw error;
+    users.add(FakeUser());
+    await connect('ana', isNew: true);
   }
 }
 
@@ -185,12 +213,157 @@ void main() {
     expect(find.textContaining('a reset link is on its way'), findsOneWidget);
   });
 
+  group('Admin', () {
+    const adminEmail = 'dutarojohnbenedic@gmail.com';
+    final google = [FakeProvider('google.com')];
+
+    test('is a verified Google sign-in with the admin email', () {
+      expect(
+        isAdminUser(FakeUser(
+            email: adminEmail, emailVerified: true, providerData: google)),
+        isTrue,
+      );
+      // Email addresses are not case sensitive.
+      expect(
+        isAdminUser(FakeUser(
+            email: 'DutaroJohnBenedic@Gmail.com',
+            emailVerified: true,
+            providerData: google)),
+        isTrue,
+      );
+    });
+
+    test('is not granted by the email alone', () {
+      // Anyone can register an email and password under someone else's
+      // address, so the same email without Google is not the admin.
+      expect(
+        isAdminUser(FakeUser(
+            email: adminEmail,
+            emailVerified: true,
+            providerData: [FakeProvider('password')])),
+        isFalse,
+      );
+      expect(
+        isAdminUser(FakeUser(
+            email: adminEmail, emailVerified: false, providerData: google)),
+        isFalse,
+      );
+    });
+
+    test('is not granted to anyone else, or to guests', () {
+      expect(
+        isAdminUser(FakeUser(
+            email: 'ana@example.com',
+            emailVerified: true,
+            providerData: google)),
+        isFalse,
+      );
+      expect(isAdminUser(null), isFalse);
+      expect(isAdminUser(FakeUser(email: null)), isFalse);
+    });
+  });
+
   testWidgets('Guests answer the questions once', (tester) async {
     await openApp(tester);
     await answerSetup(tester);
     await tap(tester, 'SAVE MY PLAN');
     await tap(tester, 'Continue as guest');
     expect(find.byType(MainNavScreen), findsOneWidget);
+  });
+
+  Future<void> becomeGuest(WidgetTester tester) async {
+    await openApp(tester);
+    await answerSetup(tester);
+    await tap(tester, 'SAVE MY PLAN');
+    await tap(tester, 'Continue as guest');
+    expect(find.byType(MainNavScreen), findsOneWidget);
+  }
+
+  testWidgets('Guests are asked to sign in before using workouts',
+      (tester) async {
+    await becomeGuest(tester);
+
+    await tap(tester, 'Workout');
+    expect(find.text('Sign in first'), findsOneWidget);
+    expect(find.text('BUILD MY ROUTINE'), findsNothing);
+
+    // Backing out leaves them where they were, with the rest still usable.
+    await tap(tester, 'Not now');
+    expect(find.text('Sign in first'), findsNothing);
+    expect(find.text('BUILD MY ROUTINE'), findsNothing);
+    await tap(tester, 'Add');
+    expect(find.text('Sign in first'), findsNothing);
+
+    await tap(tester, 'Workout');
+    await tap(tester, 'SIGN IN');
+    expect(find.byType(LoginScreen), findsOneWidget);
+  });
+
+  testWidgets('A guest can sign in with Google from the prompt',
+      (tester) async {
+    await becomeGuest(tester);
+    await tap(tester, 'Workout');
+    await tap(tester, 'Continue with Google');
+
+    expect(account.calls, [('google', '', false)]);
+    expect(find.text('Sign in first'), findsNothing);
+    expect(find.text('BUILD MY ROUTINE'), findsOneWidget);
+  });
+
+  testWidgets('A failed Google sign-in keeps the prompt and says why',
+      (tester) async {
+    await becomeGuest(tester);
+    account.error = FirebaseAuthException(code: 'network-request-failed');
+    await tap(tester, 'Workout');
+    await tap(tester, 'Continue with Google');
+
+    expect(find.text('Sign in first'), findsOneWidget);
+    expect(find.textContaining('No connection'), findsOneWidget);
+    expect(find.text('BUILD MY ROUTINE'), findsNothing);
+  });
+
+  testWidgets('Swiping to workouts as a guest asks to sign in too',
+      (tester) async {
+    await becomeGuest(tester);
+
+    await tester.drag(find.byType(PageView), const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in first'), findsOneWidget);
+
+    await tap(tester, 'Not now');
+    expect(find.text('BUILD MY ROUTINE'), findsNothing);
+    expect(find.byType(MainNavScreen), findsOneWidget);
+  });
+
+  testWidgets('Signed-in users can use workouts', (tester) async {
+    await becomeGuest(tester);
+    await tester.runAsync(() => account.connect('ana', isNew: true));
+    account.users.add(FakeUser());
+    await tester.pumpAndSettle();
+
+    await tap(tester, 'Workout');
+    expect(find.text('Sign in first'), findsNothing);
+    expect(find.text('BUILD MY ROUTINE'), findsOneWidget);
+  });
+
+  testWidgets('The admin badge shows on the admin\'s Profile only',
+      (tester) async {
+    await becomeGuest(tester);
+    await tester.runAsync(() => account.connect('ana', isNew: true));
+    account.users.add(FakeUser());
+    await tester.pumpAndSettle();
+    await tap(tester, 'Profile');
+    expect(find.text('ADMIN'), findsNothing);
+
+    account.users.add(FakeUser(
+      email: 'dutarojohnbenedic@gmail.com',
+      emailVerified: true,
+      providerData: [FakeProvider('google.com')],
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('ADMIN'), findsOneWidget);
   });
 
   testWidgets('A guest without a profile is asked the questions',

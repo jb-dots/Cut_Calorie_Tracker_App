@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cut/models/food.dart';
 import 'package:cut/models/food_entry.dart';
+import 'package:cut/models/workout.dart';
+import 'package:cut/models/workout_log.dart';
+import 'package:cut/providers/workout_provider.dart';
 import 'package:cut/providers/account_provider.dart';
 import 'package:cut/providers/calorie_provider.dart';
 import 'package:cut/providers/food_provider.dart';
@@ -42,6 +45,40 @@ void main() {
   setUp(() {
     now = DateTime(2026, 3, 9, 23, 59);
     cloud = FakeCloud();
+  });
+
+  group('workouts', () {
+    test('a different account never sees the previous routine or history',
+        () async {
+      final c = await device();
+      await connect(c, 'ana');
+      await c.read(routineProvider.notifier).createFrom(const WorkoutSurvey(
+            goal: TrainingGoal.muscle,
+            experience: Experience.beginner,
+            setting: Setting.gym,
+            daysPerWeek: 3,
+            minutes: 45,
+          ));
+      await c.read(sessionsProvider.notifier).add(WorkoutSession(
+            id: 1,
+            finishedAt: now,
+            dayName: 'Day 1',
+            exercises: const [
+              LoggedExercise(
+                exerciseId: 'leg_press',
+                name: 'Leg press',
+                sets: [LoggedSet(weightKg: 80, reps: 10)],
+              ),
+            ],
+          ));
+      expect(c.read(routineProvider), isNotNull);
+      expect(c.read(sessionsProvider), hasLength(1));
+
+      await connect(c, 'bob');
+      expect(c.read(routineProvider), isNull);
+      expect(c.read(sessionsProvider), isEmpty);
+      expect(c.read(storageServiceProvider).loadRoutine(), isNull);
+    });
   });
 
   group('day change', () {
