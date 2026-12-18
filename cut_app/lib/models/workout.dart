@@ -8,6 +8,19 @@ enum Experience { beginner, intermediate, advanced }
 /// before it.
 enum Setting { bodyweight, dumbbells, gym }
 
+/// How many of a basic bodyweight move someone can do now. What counts as a
+/// few or many depends on the move; see [abilityLabel].
+enum Ability { none, few, some, many }
+
+/// The moves the survey asks about, to find a comfortable starting point.
+enum Benchmark { pushUp, squat, pullUp, jog }
+
+/// How much cardio goes into the routine.
+enum CardioAmount { none, light, regular }
+
+/// The kind of cardio the user would rather do.
+enum CardioPref { any, walk, run, bike }
+
 /// Parts of the body that something should go easy on.
 enum Limitation { knees, lowerBack, shoulders, wrists }
 
@@ -55,6 +68,51 @@ extension SettingX on Setting {
       };
 }
 
+/// The answer choices for [benchmark], in the words people count with.
+String abilityLabel(Benchmark benchmark, Ability ability) =>
+    switch ((benchmark, ability)) {
+      (Benchmark.pushUp, Ability.none) => 'Not one yet',
+      (Benchmark.pushUp, Ability.few) => '1 to 5',
+      (Benchmark.pushUp, Ability.some) => '6 to 15',
+      (Benchmark.pushUp, Ability.many) => '16 or more',
+      (Benchmark.squat, Ability.none) => 'Not comfortably',
+      (Benchmark.squat, Ability.few) => '1 to 10',
+      (Benchmark.squat, Ability.some) => '11 to 25',
+      (Benchmark.squat, Ability.many) => '26 or more',
+      (Benchmark.pullUp, Ability.none) => 'Not one yet',
+      (Benchmark.pullUp, Ability.few) => '1 to 3',
+      (Benchmark.pullUp, Ability.some) => '4 to 8',
+      (Benchmark.pullUp, Ability.many) => '9 or more',
+      (Benchmark.jog, Ability.none) => 'Not yet',
+      (Benchmark.jog, Ability.few) => 'A few minutes',
+      (Benchmark.jog, Ability.some) => '10 to 20 minutes',
+      (Benchmark.jog, Ability.many) => '30 minutes or more',
+    };
+
+extension CardioAmountX on CardioAmount {
+  String get label => switch (this) {
+        CardioAmount.none => 'No cardio',
+        CardioAmount.light => 'A little',
+        CardioAmount.regular => 'Regular cardio',
+      };
+
+  String get details => switch (this) {
+        CardioAmount.none => 'Just the weights',
+        CardioAmount.light => 'A short finisher after each workout',
+        CardioAmount.regular =>
+          'A finisher after workouts, plus extra cardio days',
+      };
+}
+
+extension CardioPrefX on CardioPref {
+  String get label => switch (this) {
+        CardioPref.any => 'No preference',
+        CardioPref.walk => 'Walking',
+        CardioPref.run => 'Jogging',
+        CardioPref.bike => 'Cycling',
+      };
+}
+
 extension LimitationX on Limitation {
   String get label => switch (this) {
         Limitation.knees => 'Knees',
@@ -84,6 +142,19 @@ class WorkoutSurvey {
   final int minutes;
   final Set<Limitation> limitations;
 
+  /// How many of each move the user can do now.
+  final Ability pushUps;
+  final Ability squats;
+  final Ability pullUps;
+  final Ability jogging;
+
+  final CardioAmount cardio;
+  final CardioPref cardioPref;
+
+  /// Exercises the user does not want, such as ones they swapped away from.
+  /// They are left out of every routine built from these answers.
+  final Set<String> avoided;
+
   const WorkoutSurvey({
     required this.goal,
     required this.experience,
@@ -91,7 +162,37 @@ class WorkoutSurvey {
     required this.daysPerWeek,
     required this.minutes,
     this.limitations = const {},
+    this.pushUps = Ability.some,
+    this.squats = Ability.some,
+    this.pullUps = Ability.some,
+    this.jogging = Ability.some,
+    this.cardio = CardioAmount.none,
+    this.cardioPref = CardioPref.any,
+    this.avoided = const {},
   });
+
+  Ability abilityFor(Benchmark benchmark) => switch (benchmark) {
+        Benchmark.pushUp => pushUps,
+        Benchmark.squat => squats,
+        Benchmark.pullUp => pullUps,
+        Benchmark.jog => jogging,
+      };
+
+  WorkoutSurvey withAvoided(Set<String> avoided) => WorkoutSurvey(
+        goal: goal,
+        experience: experience,
+        setting: setting,
+        daysPerWeek: daysPerWeek,
+        minutes: minutes,
+        limitations: limitations,
+        pushUps: pushUps,
+        squats: squats,
+        pullUps: pullUps,
+        jogging: jogging,
+        cardio: cardio,
+        cardioPref: cardioPref,
+        avoided: avoided,
+      );
 
   Map<String, dynamic> toJson() => {
         'goal': goal.name,
@@ -100,6 +201,13 @@ class WorkoutSurvey {
         'daysPerWeek': daysPerWeek,
         'minutes': minutes,
         'limitations': [for (final l in limitations) l.name],
+        'pushUps': pushUps.name,
+        'squats': squats.name,
+        'pullUps': pullUps.name,
+        'jogging': jogging.name,
+        'cardio': cardio.name,
+        'cardioPref': cardioPref.name,
+        'avoided': avoided.toList(),
       };
 
   factory WorkoutSurvey.fromJson(Map<String, dynamic> json) {
@@ -114,6 +222,18 @@ class WorkoutSurvey {
         for (final name in (json['limitations'] as List<dynamic>?) ?? const [])
           for (final l in Limitation.values)
             if (l.name == name) l,
+      },
+      // Routines saved before these questions existed did not limit anything.
+      pushUps: _byName(Ability.values, json['pushUps'], Ability.some),
+      squats: _byName(Ability.values, json['squats'], Ability.some),
+      pullUps: _byName(Ability.values, json['pullUps'], Ability.some),
+      jogging: _byName(Ability.values, json['jogging'], Ability.some),
+      cardio: _byName(CardioAmount.values, json['cardio'], CardioAmount.none),
+      cardioPref:
+          _byName(CardioPref.values, json['cardioPref'], CardioPref.any),
+      avoided: {
+        for (final id in (json['avoided'] as List<dynamic>?) ?? const [])
+          id.toString(),
       },
     );
   }
@@ -133,6 +253,10 @@ class RoutineExercise {
   /// A short form cue.
   final String cue;
 
+  /// How long to do it, for cardio. Null for strength exercises, which are
+  /// counted in sets and reps.
+  final int? minutes;
+
   const RoutineExercise({
     required this.exerciseId,
     required this.name,
@@ -140,7 +264,18 @@ class RoutineExercise {
     required this.reps,
     required this.restSeconds,
     required this.cue,
+    this.minutes,
   });
+
+  bool get isCardio => minutes != null;
+
+  /// Measured in seconds, such as a plank.
+  bool get isTimed => !isCardio && reps.endsWith('s');
+
+  /// "3 sets × 8-12 reps · rest 90s", or "20 min" for cardio.
+  String get workload => isCardio
+      ? '$minutes min · easy pace'
+      : '$sets sets × $reps${isTimed ? '' : ' reps'} · rest ${restSeconds}s';
 
   Map<String, dynamic> toJson() => {
         'exerciseId': exerciseId,
@@ -149,6 +284,7 @@ class RoutineExercise {
         'reps': reps,
         'restSeconds': restSeconds,
         'cue': cue,
+        if (minutes != null) 'minutes': minutes,
       };
 
   factory RoutineExercise.fromJson(Map<String, dynamic> json) {
@@ -159,6 +295,7 @@ class RoutineExercise {
       reps: json['reps'] as String,
       restSeconds: (json['restSeconds'] as num).toInt(),
       cue: (json['cue'] as String?) ?? '',
+      minutes: (json['minutes'] as num?)?.toInt(),
     );
   }
 }
@@ -205,6 +342,12 @@ class WorkoutRoutine {
     required this.days,
     required this.createdAt,
   });
+
+  WorkoutRoutine withSurvey(WorkoutSurvey survey) => WorkoutRoutine(
+        survey: survey,
+        createdAt: createdAt,
+        days: days,
+      );
 
   WorkoutRoutine withDay(int index, RoutineDay day) => WorkoutRoutine(
         survey: survey,

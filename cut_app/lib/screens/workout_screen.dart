@@ -124,27 +124,42 @@ class _RoutineView extends ConsumerWidget {
       context: context,
       backgroundColor: AppColors.surface,
       showDragHandle: true,
+      isScrollControlled: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
       builder: (_) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                'Replace ${current.name}',
-                style: const TextStyle(
-                  color: AppColors.text,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                ),
+              child: Row(
+                children: [
+                  ExerciseDemo(
+                    exerciseId: current.exerciseId,
+                    hasDemo: exerciseById(current.exerciseId)?.hasDemo ?? false,
+                    size: 44,
+                    still: true,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Replace ${current.name} with:',
+                      style: const TextStyle(
+                        color: AppColors.text,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             for (final option in options)
-              ListTile(
-                title: Text(option.name,
-                    style: const TextStyle(color: AppColors.text)),
-                subtitle: Text(option.cue,
-                    style: const TextStyle(color: AppColors.muted)),
+              _SwapOption(
+                option: option,
+                tooHard: option.tooHardFor(routine.survey),
                 onTap: () => Navigator.of(context).pop(option),
               ),
           ],
@@ -356,7 +371,6 @@ class _ExerciseRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final timed = exercise.reps.endsWith('s');
     final hasDemo = exerciseById(exercise.exerciseId)?.hasDemo ?? false;
     return InkWell(
       onTap: onOpen,
@@ -389,9 +403,7 @@ class _ExerciseRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${exercise.sets} sets × '
-                    '${exercise.reps}${timed ? '' : ' reps'}'
-                    ' · rest ${exercise.restSeconds}s',
+                    exercise.workload,
                     style: const TextStyle(
                       color: AppColors.accent,
                       fontSize: 13,
@@ -440,7 +452,6 @@ class _ExerciseSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasDemo = exerciseById(exercise.exerciseId)?.hasDemo ?? false;
-    final timed = exercise.reps.endsWith('s');
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -454,8 +465,7 @@ class _ExerciseSheet extends StatelessWidget {
                 Text(exercise.name.toUpperCase(), style: _titleStyle),
                 const SizedBox(height: 2),
                 Text(
-                  '${exercise.sets} sets × ${exercise.reps}'
-                  '${timed ? '' : ' reps'} · rest ${exercise.restSeconds}s',
+                  exercise.workload,
                   style: const TextStyle(color: AppColors.accent, fontSize: 14),
                 ),
                 const SizedBox(height: 16),
@@ -573,8 +583,9 @@ class _RecentWorkouts extends ConsumerWidget {
                           ),
                           Text(
                             '${DateFormat.MMMd().format(session.finishedAt)}'
-                            ' · ${session.totalSets} sets'
-                            '${session.volumeKg > 0 ? ' · ${formatWhole(session.volumeKg)} kg lifted' : ''}',
+                            '${session.totalSets > 0 ? ' · ${session.totalSets} sets' : ''}'
+                            '${session.volumeKg > 0 ? ' · ${formatWhole(session.volumeKg)} kg lifted' : ''}'
+                            '${session.cardioMinutes > 0 ? ' · ${session.cardioMinutes} min cardio' : ''}',
                             style: const TextStyle(
                               color: AppColors.muted,
                               fontSize: 12,
@@ -592,6 +603,74 @@ class _RecentWorkouts extends ConsumerWidget {
                   ),
                 ],
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One replacement to choose from. The picture comes first, since people
+/// recognize a movement by how it looks before they know its name.
+class _SwapOption extends StatelessWidget {
+  final Exercise option;
+  final bool tooHard;
+  final VoidCallback onTap;
+
+  const _SwapOption({
+    required this.option,
+    required this.tooHard,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExerciseDemo(
+              exerciseId: option.id,
+              hasDemo: option.hasDemo,
+              width: 140,
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    option.name,
+                    style: const TextStyle(
+                      color: AppColors.text,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (tooHard) ...[
+                    const SizedBox(height: 3),
+                    const Text(
+                      'Harder than you said you can do now',
+                      style: TextStyle(color: AppColors.accent, fontSize: 12),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    option.cue,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),

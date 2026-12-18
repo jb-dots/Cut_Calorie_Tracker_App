@@ -6,7 +6,16 @@ import '../providers/workout_provider.dart';
 import '../theme/app_colors.dart';
 import '../widgets/question_step.dart';
 
-enum _Step { goal, experience, setting, days, minutes, limitations }
+enum _Step {
+  goal,
+  experience,
+  setting,
+  ability,
+  days,
+  minutes,
+  cardio,
+  limitations,
+}
 
 /// The questions behind the workout routine, one at a time. Saves the new
 /// routine and closes when the last one is answered.
@@ -26,6 +35,12 @@ class _WorkoutSurveyScreenState extends ConsumerState<WorkoutSurveyScreen> {
   TrainingGoal? _goal;
   Experience? _experience;
   Setting? _setting;
+  Ability? _pushUps;
+  Ability? _squats;
+  Ability? _pullUps;
+  CardioAmount? _cardio;
+  CardioPref _cardioPref = CardioPref.any;
+  Ability? _jogging;
   int? _days;
   int? _minutes;
   Set<Limitation> _limitations = {};
@@ -39,6 +54,12 @@ class _WorkoutSurveyScreenState extends ConsumerState<WorkoutSurveyScreen> {
     _goal = initial.goal;
     _experience = initial.experience;
     _setting = initial.setting;
+    _pushUps = initial.pushUps;
+    _squats = initial.squats;
+    _pullUps = initial.pullUps;
+    _cardio = initial.cardio;
+    _cardioPref = initial.cardioPref;
+    _jogging = initial.jogging;
     _days = initial.daysPerWeek;
     _minutes = initial.minutes;
     _limitations = {...initial.limitations};
@@ -48,15 +69,29 @@ class _WorkoutSurveyScreenState extends ConsumerState<WorkoutSurveyScreen> {
         _Step.goal => _goal != null,
         _Step.experience => _experience != null,
         _Step.setting => _setting != null,
+        _Step.ability => _pushUps != null &&
+            _squats != null &&
+            (_setting != Setting.gym || _pullUps != null),
         _Step.days => _days != null,
         _Step.minutes => _minutes != null,
+        _Step.cardio =>
+          _cardio != null && (_cardio == CardioAmount.none || _jogging != null),
         _Step.limitations => true,
       };
 
   bool get _isLast => _step == _Step.values.last;
 
-  void _move(int steps) =>
-      setState(() => _step = _Step.values[_step.index + steps]);
+  void _move(int steps) => setState(() {
+        _step = _Step.values[_step.index + steps];
+        // Suggest an amount that suits the goal, which they can change.
+        if (_step == _Step.cardio && _cardio == null) {
+          _cardio = switch (_goal) {
+            TrainingGoal.fatLoss => CardioAmount.regular,
+            TrainingGoal.general => CardioAmount.light,
+            _ => CardioAmount.light,
+          };
+        }
+      });
 
   Future<void> _next() async {
     if (!_isLast) return _move(1);
@@ -70,6 +105,18 @@ class _WorkoutSurveyScreenState extends ConsumerState<WorkoutSurveyScreen> {
           daysPerWeek: _days!,
           minutes: _minutes!,
           limitations: _limitations,
+          pushUps: _pushUps!,
+          squats: _squats!,
+          // Only asked at the gym, where there is a bar. Otherwise it changes
+          // nothing, so any answer will do.
+          pullUps: _pullUps ?? Ability.none,
+          cardio: _cardio!,
+          cardioPref: _cardioPref,
+          // Only asked when there is cardio, where it decides between jogging
+          // and walking.
+          jogging: _jogging ?? Ability.some,
+          // What they rejected before stays rejected.
+          avoided: widget.initial?.avoided ?? const {},
         ));
     navigator.pop();
   }
@@ -234,6 +281,32 @@ class _WorkoutSurveyScreenState extends ConsumerState<WorkoutSurveyScreen> {
               ),
           ],
         ),
+      _Step.ability => QuestionStep(
+          title: 'What can you do right now?',
+          subtitle: 'No wrong answers. This picks exercises you can do '
+              'comfortably, and easier versions where you need them.',
+          children: [
+            _AbilityQuestion(
+              question: 'How many push-ups in a row?',
+              benchmark: Benchmark.pushUp,
+              selected: _pushUps,
+              onChanged: (value) => setState(() => _pushUps = value),
+            ),
+            _AbilityQuestion(
+              question: 'How many full bodyweight squats?',
+              benchmark: Benchmark.squat,
+              selected: _squats,
+              onChanged: (value) => setState(() => _squats = value),
+            ),
+            if (_setting == Setting.gym)
+              _AbilityQuestion(
+                question: 'How many pull-ups?',
+                benchmark: Benchmark.pullUp,
+                selected: _pullUps,
+                onChanged: (value) => setState(() => _pullUps = value),
+              ),
+          ],
+        ),
       _Step.days => QuestionStep(
           title: 'How many days a week?',
           subtitle: 'Choose what you can keep up. Consistency beats volume.',
@@ -256,6 +329,41 @@ class _WorkoutSurveyScreenState extends ConsumerState<WorkoutSurveyScreen> {
               suffix: 'min',
               onChanged: (value) => setState(() => _minutes = value),
             ),
+          ],
+        ),
+      _Step.cardio => QuestionStep(
+          title: 'Want some cardio too?',
+          subtitle: 'Walking, jogging, cycling, and more, added to your '
+              'routine. Good for your heart, and for burning more.',
+          children: [
+            for (final amount in CardioAmount.values)
+              ChoiceCard(
+                icon: switch (amount) {
+                  CardioAmount.none => Icons.block,
+                  CardioAmount.light => Icons.directions_walk,
+                  CardioAmount.regular => Icons.directions_run,
+                },
+                label: amount.label,
+                details: amount.details,
+                selected: _cardio == amount,
+                onTap: () => setState(() => _cardio = amount),
+              ),
+            if (_cardio != null && _cardio != CardioAmount.none) ...[
+              const SizedBox(height: 8),
+              _ChipQuestion<CardioPref>(
+                question: 'What do you like most?',
+                values: CardioPref.values,
+                label: (pref) => pref.label,
+                selected: _cardioPref,
+                onChanged: (value) => setState(() => _cardioPref = value),
+              ),
+              _AbilityQuestion(
+                question: 'How long can you jog without stopping?',
+                benchmark: Benchmark.jog,
+                selected: _jogging,
+                onChanged: (value) => setState(() => _jogging = value),
+              ),
+            ],
           ],
         ),
       _Step.limitations => QuestionStep(
@@ -368,4 +476,86 @@ class _NumberChoices extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A question with a row of single-choice chips.
+class _ChipQuestion<T> extends StatelessWidget {
+  final String question;
+  final List<T> values;
+  final String Function(T) label;
+  final T? selected;
+  final ValueChanged<T> onChanged;
+
+  const _ChipQuestion({
+    required this.question,
+    required this.values,
+    required this.label,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            question,
+            style: const TextStyle(
+              color: AppColors.text,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final value in values)
+                ChoiceChip(
+                  label: Text(label(value)),
+                  selected: selected == value,
+                  showCheckmark: false,
+                  selectedColor: AppColors.accent.withValues(alpha: 0.2),
+                  backgroundColor: AppColors.surface,
+                  side: BorderSide(
+                    color:
+                        selected == value ? AppColors.accent : AppColors.border,
+                  ),
+                  labelStyle: const TextStyle(color: AppColors.text),
+                  onSelected: (_) => onChanged(value),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One benchmark question with its four answers.
+class _AbilityQuestion extends StatelessWidget {
+  final String question;
+  final Benchmark benchmark;
+  final Ability? selected;
+  final ValueChanged<Ability> onChanged;
+
+  const _AbilityQuestion({
+    required this.question,
+    required this.benchmark,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => _ChipQuestion<Ability>(
+        question: question,
+        values: Ability.values,
+        label: (ability) => abilityLabel(benchmark, ability),
+        selected: selected,
+        onChanged: onChanged,
+      );
 }

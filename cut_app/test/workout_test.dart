@@ -4,8 +4,10 @@ import 'package:cut/main.dart';
 import 'package:cut/models/workout.dart';
 import 'package:cut/models/workout_log.dart';
 import 'package:cut/services/progression.dart';
+import 'package:cut/widgets/exercise_demo.dart';
 import 'package:cut/providers/calorie_provider.dart';
 import 'package:cut/providers/food_provider.dart';
+import 'package:cut/providers/workout_provider.dart';
 import 'package:cut/services/storage_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +25,13 @@ WorkoutSurvey survey({
   int days = 4,
   int minutes = 60,
   Set<Limitation> limitations = const {},
+  Ability pushUps = Ability.some,
+  Ability squats = Ability.some,
+  Ability pullUps = Ability.some,
+  Set<String> avoided = const {},
+  CardioAmount cardio = CardioAmount.none,
+  CardioPref cardioPref = CardioPref.any,
+  Ability jogging = Ability.some,
 }) =>
     WorkoutSurvey(
       goal: goal,
@@ -31,7 +40,18 @@ WorkoutSurvey survey({
       daysPerWeek: days,
       minutes: minutes,
       limitations: limitations,
+      pushUps: pushUps,
+      squats: squats,
+      pullUps: pullUps,
+      avoided: avoided,
+      cardio: cardio,
+      cardioPref: cardioPref,
+      jogging: jogging,
     );
+
+Set<String> usedIds(WorkoutRoutine routine) => {
+      for (final e in routine.days.expand((d) => d.exercises)) e.exerciseId,
+    };
 
 void main() {
   test('every days-per-week choice gives that many training days', () {
@@ -189,8 +209,26 @@ void main() {
     await answer('Build muscle');
     await answer('Beginner');
     await answer('Gym');
+    // The baseline questions.
+    await tester.tap(find.text('1 to 5').first);
+    await tester.pump();
+    await tester.tap(find.text('11 to 25'));
+    await tester.pump();
+    await tester.tap(find.text('1 to 3'));
+    await tester.pump();
+    await tester.tap(find.text('NEXT'));
+    await tester.pumpAndSettle();
     await answer('3');
     await answer('45');
+    // Cardio: a little, jogging is a few minutes for now.
+    await tester.tap(find.text('A little'));
+    await tester.pump();
+    await tester.tap(find.text('Walking'));
+    await tester.pump();
+    await tester.tap(find.text('A few minutes'));
+    await tester.pump();
+    await tester.tap(find.text('NEXT'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Knees'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('BUILD MY ROUTINE'));
@@ -202,6 +240,12 @@ void main() {
     final saved = StorageService(prefs).loadRoutine()!;
     expect(saved.survey.goal, TrainingGoal.muscle);
     expect(saved.survey.limitations, {Limitation.knees});
+    expect(saved.survey.pushUps, Ability.few);
+    expect(saved.survey.squats, Ability.some);
+    expect(saved.survey.pullUps, Ability.few);
+    expect(saved.survey.cardio, CardioAmount.light);
+    expect(saved.survey.cardioPref, CardioPref.walk);
+    expect(saved.survey.jogging, Ability.few);
     expect(saved.days, hasLength(3));
 
     // Opening an exercise shows its demonstration and the tutorial link.
@@ -209,6 +253,289 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('WATCH A TUTORIAL'), findsOneWidget);
     expect(find.text('Start and end positions of one rep.'), findsOneWidget);
+  });
+
+  group('Baseline', () {
+    test('someone who cannot do a push-up gets the incline version', () {
+      for (final setting in Setting.values) {
+        final ids = usedIds(generateRoutine(
+            survey(setting: setting, pushUps: Ability.none, days: 6)));
+        expect(ids, isNot(contains('push_up')), reason: setting.name);
+        expect(ids, isNot(contains('close_push_up')));
+        expect(ids, isNot(contains('pike_push_up')));
+      }
+      final ids = usedIds(generateRoutine(
+          survey(setting: Setting.bodyweight, pushUps: Ability.none)));
+      expect(ids, contains('incline_push_up'));
+    });
+
+    test('someone who can do many gets the real thing, not the easy one', () {
+      final ids = usedIds(generateRoutine(
+          survey(setting: Setting.bodyweight, pushUps: Ability.many)));
+      expect(ids, contains('push_up'));
+      expect(ids, isNot(contains('incline_push_up')));
+    });
+
+    test('pull-ups only for people who can do at least one', () {
+      expect(
+        usedIds(generateRoutine(survey(pullUps: Ability.none, days: 6))),
+        isNot(contains('pull_up')),
+      );
+      expect(
+        usedIds(generateRoutine(survey(
+            pullUps: Ability.many, experience: Experience.advanced, days: 6))),
+        contains('pull_up'),
+      );
+    });
+
+    test('someone who cannot squat much starts with the chair squat', () {
+      final ids = usedIds(generateRoutine(
+          survey(setting: Setting.bodyweight, squats: Ability.none)));
+      expect(ids, contains('box_squat'));
+      expect(ids, isNot(contains('bodyweight_squat')));
+      expect(ids, isNot(contains('reverse_lunge')));
+    });
+
+    test('every answer, in every setting, still gives full days', () {
+      for (final setting in Setting.values) {
+        for (final ability in Ability.values) {
+          final routine = generateRoutine(survey(
+            setting: setting,
+            pushUps: ability,
+            squats: ability,
+            pullUps: ability,
+            limitations: {Limitation.knees, Limitation.wrists},
+            days: 6,
+            minutes: 45,
+          ));
+          for (final day in routine.days) {
+            expect(day.exercises.length, greaterThanOrEqualTo(3),
+                reason: '${setting.name} ${ability.name} ${day.name}');
+            for (final e in day.exercises) {
+              expect(exerciseById(e.exerciseId)!.suits(routine.survey), isTrue,
+                  reason: e.name);
+            }
+          }
+        }
+      }
+    });
+
+    test('exercises the user rejected stay out of new routines', () {
+      final ids = usedIds(generateRoutine(
+          survey(setting: Setting.bodyweight, avoided: {'push_up'})));
+      expect(ids, isNot(contains('push_up')));
+    });
+
+    test('a swap offers harder versions too, and says which', () {
+      final routine = generateRoutine(
+          survey(setting: Setting.bodyweight, pushUps: Ability.none));
+      final day = routine.days.first;
+      final current =
+          day.exercises.firstWhere((e) => e.exerciseId == 'incline_push_up');
+      final options = alternativesFor(current, day, routine.survey);
+      final pushUp = options.firstWhere((o) => o.id == 'push_up');
+      expect(pushUp.tooHardFor(routine.survey), isTrue);
+    });
+
+    test('routines saved before these questions still load', () {
+      final old = WorkoutSurvey.fromJson({
+        'goal': 'muscle',
+        'experience': 'beginner',
+        'setting': 'gym',
+        'daysPerWeek': 3,
+        'minutes': 45,
+        'limitations': <String>[],
+      });
+      expect(old.pushUps, Ability.some);
+      expect(old.avoided, isEmpty);
+    });
+
+    test('swapping away remembers the choice, and swapping back forgets it',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final container = ProviderContainer(overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+      ]);
+      addTearDown(container.dispose);
+      final notifier = container.read(routineProvider.notifier);
+
+      await notifier.createFrom(survey(setting: Setting.bodyweight));
+      final routine = container.read(routineProvider)!;
+      final dayIndex = routine.days
+          .indexWhere((d) => d.exercises.any((e) => e.exerciseId == 'push_up'));
+      final exerciseIndex = routine.days[dayIndex].exercises
+          .indexWhere((e) => e.exerciseId == 'push_up');
+
+      await notifier.swap(
+          dayIndex, exerciseIndex, exerciseById('incline_push_up')!);
+      var now = container.read(routineProvider)!;
+      expect(now.survey.avoided, {'push_up'});
+      expect(now.days[dayIndex].exercises[exerciseIndex].exerciseId,
+          'incline_push_up');
+      // It is saved with the routine.
+      expect(StorageService(prefs).loadRoutine()!.survey.avoided, {'push_up'});
+
+      await notifier.swap(dayIndex, exerciseIndex, exerciseById('push_up')!);
+      now = container.read(routineProvider)!;
+      expect(now.survey.avoided, {'incline_push_up'});
+    });
+  });
+
+  group('Cardio', () {
+    bool isCardio(RoutineExercise e) => e.isCardio;
+
+    test('none adds no cardio at all', () {
+      final routine = generateRoutine(survey(days: 5));
+      expect(routine.days.expand((d) => d.exercises).any(isCardio), isFalse);
+    });
+
+    test('a little ends every training day with a short cardio finisher', () {
+      final routine =
+          generateRoutine(survey(cardio: CardioAmount.light, days: 4));
+      expect(routine.days, hasLength(4));
+      for (final day in routine.days) {
+        expect(day.exercises.last.isCardio, isTrue, reason: day.name);
+        expect(day.exercises.where(isCardio), hasLength(1));
+        expect(day.exercises.last.minutes, 10);
+      }
+    });
+
+    test('regular adds cardio days when there are few training days', () {
+      int days(int perWeek) =>
+          generateRoutine(survey(cardio: CardioAmount.regular, days: perWeek))
+              .days
+              .where((d) => d.name.endsWith('Cardio'))
+              .length;
+      expect([days(2), days(3), days(4), days(5), days(6)], [2, 2, 1, 0, 0]);
+
+      final cardioDay =
+          generateRoutine(survey(cardio: CardioAmount.regular, days: 3))
+              .days
+              .last;
+      expect(cardioDay.exercises, hasLength(1));
+      expect(cardioDay.exercises.single.minutes, 30);
+    });
+
+    test('cardio time comes out of the session, not on top of it', () {
+      int strengthCount(CardioAmount amount) => generateRoutine(
+              survey(cardio: amount, minutes: 45, goal: TrainingGoal.fatLoss))
+          .days
+          .first
+          .exercises
+          .where((e) => !e.isCardio)
+          .length;
+      expect(strengthCount(CardioAmount.none), 5);
+      expect(strengthCount(CardioAmount.regular), lessThan(5));
+    });
+
+    test('someone who cannot jog gets walking or walk and jog intervals', () {
+      for (final pref in CardioPref.values) {
+        final ids = usedIds(generateRoutine(survey(
+          setting: Setting.bodyweight,
+          cardio: CardioAmount.regular,
+          cardioPref: pref,
+          jogging: Ability.none,
+        )));
+        expect(ids, isNot(contains('jog')), reason: pref.name);
+      }
+      final run = usedIds(generateRoutine(survey(
+        cardio: CardioAmount.light,
+        cardioPref: CardioPref.run,
+        jogging: Ability.none,
+      )));
+      expect(run, contains('walk_jog'));
+    });
+
+    test('someone who can jog gets jogging, and not the intervals', () {
+      final ids = usedIds(generateRoutine(survey(
+        cardio: CardioAmount.light,
+        cardioPref: CardioPref.run,
+        jogging: Ability.many,
+      )));
+      expect(ids, contains('jog'));
+      expect(ids, isNot(contains('walk_jog')));
+    });
+
+    test('the preferred kind wins when it is possible, else anything fits', () {
+      expect(
+        usedIds(generateRoutine(
+            survey(cardio: CardioAmount.light, cardioPref: CardioPref.bike))),
+        contains('stationary_bike'),
+      );
+      // No bike without a gym; they still get some cardio.
+      final noGym = generateRoutine(survey(
+        setting: Setting.bodyweight,
+        cardio: CardioAmount.light,
+        cardioPref: CardioPref.bike,
+      ));
+      expect(noGym.days.first.exercises.last.isCardio, isTrue);
+    });
+
+    test('sore knees rule out jogging, jumping, and intervals', () {
+      for (final setting in Setting.values) {
+        final ids = usedIds(generateRoutine(survey(
+          setting: setting,
+          cardio: CardioAmount.regular,
+          limitations: {Limitation.knees},
+          days: 3,
+        )));
+        for (final id in ['jog', 'walk_jog', 'jump_rope', 'jumping_jacks']) {
+          expect(ids, isNot(contains(id)), reason: '$id at ${setting.name}');
+        }
+      }
+    });
+
+    test('swapping cardio keeps the minutes', () {
+      final routine = generateRoutine(survey(cardio: CardioAmount.light));
+      final day = routine.days.first;
+      final finisher = day.exercises.last;
+      final options = alternativesFor(finisher, day, routine.survey);
+      expect(options, isNotEmpty);
+      expect(options.every((o) => o.isCardio), isTrue);
+      final swapped = swapExercise(finisher, options.first, routine.survey);
+      expect(swapped.isCardio, isTrue);
+      expect(swapped.minutes, finisher.minutes);
+    });
+
+    test('a cardio entry is counted in minutes, not sets', () {
+      final session = WorkoutSession(
+        id: 1,
+        finishedAt: DateTime(2026, 1, 1),
+        dayName: 'Day 1',
+        exercises: [
+          const LoggedExercise(
+            exerciseId: 'bench_press',
+            name: 'Bench',
+            sets: [LoggedSet(weightKg: 40, reps: 10)],
+          ),
+          const LoggedExercise(
+            exerciseId: 'brisk_walk',
+            name: 'Brisk walk',
+            cardio: true,
+            sets: [LoggedSet(weightKg: 0, reps: 15)],
+          ),
+        ],
+      );
+      expect(session.totalSets, 1);
+      expect(session.cardioMinutes, 15);
+      expect(session.volumeKg, 400);
+      expect(describeSets(session.exercises.last, timed: false), '15 min');
+      final copy = WorkoutSession.fromJson(session.toJson());
+      expect(copy.exercises.last.cardio, isTrue);
+    });
+
+    test('routines saved without cardio still load, with none', () {
+      final old = WorkoutSurvey.fromJson({
+        'goal': 'muscle',
+        'experience': 'beginner',
+        'setting': 'gym',
+        'daysPerWeek': 3,
+        'minutes': 45,
+        'limitations': <String>[],
+      });
+      expect(old.cardio, CardioAmount.none);
+    });
   });
 
   group('Progression', () {
@@ -260,13 +587,17 @@ void main() {
         id: 1,
         finishedAt: DateTime(2026, 1, 1),
         dayName: 'Day 1',
-        exercises: [did([(30, 10)])],
+        exercises: [
+          did([(30, 10)])
+        ],
       );
       final newer = WorkoutSession(
         id: 2,
         finishedAt: DateTime(2026, 1, 8),
         dayName: 'Day 1',
-        exercises: [did([(35, 10)])],
+        exercises: [
+          did([(35, 10)])
+        ],
       );
       // Newest first, as stored.
       expect(lastTime([newer, older], 'bench_press')!.sets.first.weightKg, 35);
@@ -278,8 +609,8 @@ void main() {
           '40 kg × 12, 12, 10');
       expect(describeSets(did([(40, 10), (45, 8)]), timed: false),
           '40 × 10, 45 × 8');
-      expect(describeSets(did([(0, 15), (0, 12)]), timed: false),
-          '15, 12 reps');
+      expect(
+          describeSets(did([(0, 15), (0, 12)]), timed: false), '15, 12 reps');
     });
 
     test('a session adds up its sets and the weight lifted', () {
@@ -287,7 +618,10 @@ void main() {
         id: 1,
         finishedAt: DateTime(2026, 1, 1),
         dayName: 'Day 1',
-        exercises: [did([(40, 10), (40, 10)]), did([(0, 20)])],
+        exercises: [
+          did([(40, 10), (40, 10)]),
+          did([(0, 20)])
+        ],
       );
       expect(session.totalSets, 3);
       expect(session.volumeKg, 800);
@@ -397,5 +731,98 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('FINISH WORKOUT'), findsNothing);
     expect(StorageService(prefs).loadSessions(), isEmpty);
+  });
+
+  testWidgets('A cardio finisher is logged in minutes, one tick',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({'cutOnboardingDone': true});
+    final prefs = await SharedPreferences.getInstance();
+    final routine = generateRoutine(
+        survey(cardio: CardioAmount.light, cardioPref: CardioPref.walk));
+    await StorageService(prefs).saveRoutine(routine);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        foodCatalogProvider.overrideWithValue(catalog),
+      ],
+      child: const CutApp(),
+    ));
+    await tester.tap(find.text('Workout'));
+    await tester.pumpAndSettle();
+
+    // The routine shows it as time, not sets.
+    expect(find.textContaining('10 min · easy pace'), findsWidgets);
+
+    await tester.ensureVisible(find.text('START WORKOUT').first);
+    await tester.tap(find.text('START WORKOUT').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Goal: 10 minutes, easy pace'), findsOneWidget);
+
+    // Minutes are filled in already, so one tick is enough.
+    await tester.ensureVisible(find.byType(Checkbox).last);
+    await tester.tap(find.byType(Checkbox).last);
+    await tester.pump();
+    await tester.ensureVisible(find.text('FINISH WORKOUT'));
+    await tester.tap(find.text('FINISH WORKOUT'));
+    await tester.pumpAndSettle();
+
+    final saved = StorageService(prefs).loadSessions().single;
+    expect(saved.exercises, hasLength(1));
+    expect(saved.exercises.single.cardio, isTrue);
+    expect(saved.exercises.single.sets.single.reps, 10);
+    expect(saved.cardioMinutes, 10);
+    expect(find.textContaining('10 min cardio'), findsOneWidget);
+  });
+
+  testWidgets('The swap list shows a picture for every option', (tester) async {
+    tester.view.physicalSize = const Size(500, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({'cutOnboardingDone': true});
+    final prefs = await SharedPreferences.getInstance();
+    final routine = generateRoutine(survey(setting: Setting.bodyweight));
+    await StorageService(prefs).saveRoutine(routine);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        foodCatalogProvider.overrideWithValue(catalog),
+      ],
+      child: const CutApp(),
+    ));
+    await tester.tap(find.text('Workout'));
+    await tester.pumpAndSettle();
+
+    final day = routine.days.first;
+    final current = day.exercises.first;
+    final options = alternativesFor(current, day, routine.survey);
+    expect(options, isNotEmpty);
+
+    await tester.tap(find.byTooltip('Swap ${current.name}'));
+    await tester.pumpAndSettle();
+
+    final inSheet = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.byType(ExerciseDemo),
+    );
+    // One for the exercise being replaced, one for each option.
+    expect(inSheet, findsNWidgets(options.length + 1));
+
+    // Tapping an option swaps it in.
+    await tester.tap(find.text(options.first.name));
+    await tester.pumpAndSettle();
+    expect(
+        StorageService(prefs)
+            .loadRoutine()!
+            .days
+            .first
+            .exercises
+            .first
+            .exerciseId,
+        options.first.id);
   });
 }

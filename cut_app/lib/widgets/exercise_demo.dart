@@ -12,7 +12,12 @@ class ExerciseDemo extends StatefulWidget {
 
   /// Shows only the start position, without animating. For small thumbnails.
   final bool still;
+
+  /// A square of this size, for thumbnails.
   final double? size;
+
+  /// A picture of this width, in the pictures' own 3:2 shape.
+  final double? width;
 
   const ExerciseDemo({
     super.key,
@@ -20,6 +25,7 @@ class ExerciseDemo extends StatefulWidget {
     required this.hasDemo,
     this.still = false,
     this.size,
+    this.width,
   });
 
   @override
@@ -69,11 +75,15 @@ class _ExerciseDemoState extends State<ExerciseDemo> {
       );
     }
 
+    final width = widget.width;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(size == null ? 14 : 10),
-      child: size == null
-          ? AspectRatio(aspectRatio: 3 / 2, child: content)
-          : SizedBox(width: size, height: size, child: content),
+      borderRadius:
+          BorderRadius.circular(size == null && width == null ? 14 : 10),
+      child: width != null
+          ? SizedBox(width: width, height: width * 2 / 3, child: content)
+          : size == null
+              ? AspectRatio(aspectRatio: 3 / 2, child: content)
+              : SizedBox(width: size, height: size, child: content),
     );
   }
 

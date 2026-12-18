@@ -26,20 +26,24 @@ int? topOfRange(String reps) {
 /// A heavier weight to try, once every set last time reached the top of the
 /// rep range with some weight on the bar. Null means keep going as before.
 double? suggestedWeightKg(LoggedExercise? last, RoutineExercise planned) {
-  if (last == null || planned.reps.endsWith('s')) return null;
+  if (last == null || planned.isCardio || planned.reps.endsWith('s')) {
+    return null;
+  }
   final top = topOfRange(planned.reps);
   if (top == null) return null;
 
-  final weight = last.sets.map((s) => s.weightKg).reduce((a, b) => a > b ? a : b);
+  final weight =
+      last.sets.map((s) => s.weightKg).reduce((a, b) => a > b ? a : b);
   if (weight <= 0) return null;
-  final hitTop = last.sets.length >= planned.sets &&
-      last.sets.every((s) => s.reps >= top);
+  final hitTop =
+      last.sets.length >= planned.sets && last.sets.every((s) => s.reps >= top);
   return hitTop ? weight + weightStepKg : null;
 }
 
 /// "40 kg × 12, 12, 10" or "12, 11, 10 reps" for bodyweight.
 String describeSets(LoggedExercise exercise, {required bool timed}) {
   final sets = exercise.sets;
+  if (exercise.cardio) return '${sets.fold(0, (m, s) => m + s.reps)} min';
   final unit = timed ? ' s' : ' reps';
   final sameWeight = sets.every((s) => s.weightKg == sets.first.weightKg);
   if (sets.first.weightKg <= 0) {
@@ -49,7 +53,5 @@ String describeSets(LoggedExercise exercise, {required bool timed}) {
     return '${formatAmount(sets.first.weightKg)} kg × '
         '${sets.map((s) => s.reps).join(', ')}';
   }
-  return sets
-      .map((s) => '${formatAmount(s.weightKg)} × ${s.reps}')
-      .join(', ');
+  return sets.map((s) => '${formatAmount(s.weightKg)} × ${s.reps}').join(', ');
 }

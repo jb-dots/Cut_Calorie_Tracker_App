@@ -53,9 +53,13 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
     _entries = [
       for (final (i, e) in widget.day.exercises.indexed)
         [
-          for (var s = 0; s < e.sets; s++)
-            // Start from the weight used last time.
-            _SetEntry(weight: _startingWeight(_last[i], s)),
+          if (e.isCardio)
+            // The planned time, so that doing it is one tick.
+            _SetEntry(reps: '${e.minutes}')
+          else
+            for (var s = 0; s < e.sets; s++)
+              // Start from the weight used last time.
+              _SetEntry(weight: _startingWeight(_last[i], s)),
         ],
     ];
   }
@@ -63,8 +67,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
   static String _startingWeight(LoggedExercise? last, int setIndex) {
     if (last == null) return '';
     final sets = last.sets;
-    final weight = sets[setIndex < sets.length ? setIndex : sets.length - 1]
-        .weightKg;
+    final weight =
+        sets[setIndex < sets.length ? setIndex : sets.length - 1].weightKg;
     return weight > 0 ? formatAmount(weight) : '';
   }
 
@@ -108,6 +112,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
           exerciseId: planned.exerciseId,
           name: planned.name,
           sets: sets,
+          cardio: planned.isCardio,
         ));
       }
     }
@@ -276,7 +281,8 @@ class _ExerciseLog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final timed = exercise.reps.endsWith('s');
+    final timed = exercise.isTimed;
+    final cardio = exercise.isCardio;
     final last = this.last;
     final suggestion = suggestedWeightKg(last, exercise);
 
@@ -300,8 +306,10 @@ class _ExerciseLog extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            'Goal: ${exercise.sets} × ${exercise.reps}'
-            '${timed ? '' : ' reps'}',
+            cardio
+                ? 'Goal: ${exercise.minutes} minutes, easy pace'
+                : 'Goal: ${exercise.sets} × ${exercise.reps}'
+                    '${timed ? '' : ' reps'}',
             style: const TextStyle(color: AppColors.muted, fontSize: 12),
           ),
           if (last != null) ...[
@@ -336,14 +344,14 @@ class _ExerciseLog extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (!timed) ...[
+                  if (!timed && !cardio) ...[
                     Expanded(child: _numberField(entry.weight, 'kg', entry)),
                     const SizedBox(width: 8),
                   ],
                   Expanded(
                     child: _numberField(
                       entry.reps,
-                      timed ? 'seconds' : 'reps',
+                      cardio ? 'minutes' : (timed ? 'seconds' : 'reps'),
                       entry,
                       whole: true,
                     ),
@@ -359,21 +367,23 @@ class _ExerciseLog extends StatelessWidget {
                 ],
               ),
             ),
-          Row(
-            children: [
-              TextButton.icon(
-                onPressed: onAddSet,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Add set'),
-              ),
-              if (onRemoveSet != null)
-                TextButton(
-                  onPressed: onRemoveSet,
-                  style: TextButton.styleFrom(foregroundColor: AppColors.muted),
-                  child: const Text('Remove last'),
+          if (!cardio)
+            Row(
+              children: [
+                TextButton.icon(
+                  onPressed: onAddSet,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add set'),
                 ),
-            ],
-          ),
+                if (onRemoveSet != null)
+                  TextButton(
+                    onPressed: onRemoveSet,
+                    style:
+                        TextButton.styleFrom(foregroundColor: AppColors.muted),
+                    child: const Text('Remove last'),
+                  ),
+              ],
+            ),
         ],
       ),
     );

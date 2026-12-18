@@ -20,7 +20,11 @@ enum Pattern {
   quadIsolation,
   hamstringIsolation,
   glutes,
+  cardio,
 }
+
+/// What a cardio exercise feels like, for matching what the user prefers.
+enum CardioKind { walk, run, bike, other }
 
 extension PatternX on Pattern {
   /// Big multi-joint lifts get more sets, heavier reps, and longer rests.
@@ -51,6 +55,9 @@ class Exercise {
   /// Easy to learn and hard to get wrong.
   final bool beginnerFriendly;
 
+  /// Done for minutes at an easy pace, not in sets and reps.
+  bool get isCardio => pattern == Pattern.cardio;
+
   /// Measured in seconds instead of reps.
   final bool timed;
   final String cue;
@@ -58,6 +65,16 @@ class Exercise {
   /// Whether `assets/exercises/<id>_0.jpg` and `_1.jpg` (start and end of the
   /// movement) are bundled.
   final bool hasDemo;
+
+  /// The survey move that shows whether someone can do this exercise, and the
+  /// range of answers it suits. An easier version stops at [maxAbility] so
+  /// that it is not given to someone who has outgrown it.
+  final Benchmark? benchmark;
+  final Ability minAbility;
+  final Ability maxAbility;
+
+  /// For cardio only.
+  final CardioKind? cardioKind;
 
   const Exercise(
     this.id,
@@ -69,7 +86,27 @@ class Exercise {
     this.beginnerFriendly = false,
     this.timed = false,
     this.hasDemo = true,
+    this.benchmark,
+    this.minAbility = Ability.none,
+    this.maxAbility = Ability.many,
+    this.cardioKind,
   });
+
+  /// Whether the user can do this now, going by their survey answers.
+  bool suits(WorkoutSurvey survey) {
+    final benchmark = this.benchmark;
+    if (benchmark == null) return true;
+    final ability = survey.abilityFor(benchmark);
+    return ability.index >= minAbility.index &&
+        ability.index <= maxAbility.index;
+  }
+
+  /// Whether the user said they cannot do this yet.
+  bool tooHardFor(WorkoutSurvey survey) {
+    final benchmark = this.benchmark;
+    return benchmark != null &&
+        survey.abilityFor(benchmark).index < minAbility.index;
+  }
 }
 
 /// Within a pattern, earlier is preferred.
@@ -96,7 +133,18 @@ const exerciseLibrary = <Exercise>[
       Setting.bodyweight,
       'Sit back until you touch the chair lightly, then stand up without '
           'rocking.',
-      beginnerFriendly: true),
+      beginnerFriendly: true,
+      benchmark: Benchmark.squat,
+      maxAbility: Ability.few),
+  Exercise(
+      'bodyweight_squat',
+      'Bodyweight squat',
+      Pattern.squat,
+      Setting.bodyweight,
+      'Feet shoulder-width, sit down and back, chest tall, stand up fully.',
+      beginnerFriendly: true,
+      benchmark: Benchmark.squat,
+      minAbility: Ability.few),
 
   // Hinge
   Exercise('rdl', 'Romanian deadlift', Pattern.hinge, Setting.gym,
@@ -122,7 +170,9 @@ const exerciseLibrary = <Exercise>[
       Setting.dumbbells,
       'Long stance, drop your back knee straight down, front heel stays '
           'planted.',
-      stresses: {Limitation.knees}),
+      stresses: {Limitation.knees},
+      benchmark: Benchmark.squat,
+      minAbility: Ability.few),
   Exercise(
       'step_up',
       'Dumbbell step-up',
@@ -139,7 +189,9 @@ const exerciseLibrary = <Exercise>[
       'Step back, lower until both knees are bent, push through the front '
           'foot.',
       beginnerFriendly: true,
-      stresses: {Limitation.knees}),
+      stresses: {Limitation.knees},
+      benchmark: Benchmark.squat,
+      minAbility: Ability.few),
 
   // Horizontal push
   Exercise(
@@ -165,14 +217,22 @@ const exerciseLibrary = <Exercise>[
       beginnerFriendly: true,
       stresses: {Limitation.shoulders}),
   Exercise(
-      'push_up',
-      'Push-up',
+      'incline_push_up',
+      'Incline push-up (hands on a counter or table)',
       Pattern.horizontalPush,
       Setting.bodyweight,
-      'Body in one line, lower your chest to the floor, press away. Use your '
-          'knees or a raised surface if needed.',
+      'Hands on a sturdy raised surface, body in one line, lower your chest '
+          'to it and press away. The higher the surface, the easier it is.',
       beginnerFriendly: true,
-      stresses: {Limitation.wrists}),
+      stresses: {Limitation.wrists},
+      benchmark: Benchmark.pushUp,
+      maxAbility: Ability.few),
+  Exercise('push_up', 'Push-up', Pattern.horizontalPush, Setting.bodyweight,
+      'Body in one line, lower your chest to the floor, press away.',
+      beginnerFriendly: true,
+      stresses: {Limitation.wrists},
+      benchmark: Benchmark.pushUp,
+      minAbility: Ability.few),
 
   // Vertical push
   Exercise(
@@ -206,7 +266,9 @@ const exerciseLibrary = <Exercise>[
       Setting.bodyweight,
       'Hips high, lower the top of your head toward the floor, press back up.',
       stresses: {Limitation.shoulders, Limitation.wrists},
-      hasDemo: false),
+      hasDemo: false,
+      benchmark: Benchmark.pushUp,
+      minAbility: Ability.some),
 
   // Horizontal pull
   Exercise('seated_row', 'Seated cable row', Pattern.horizontalPull,
@@ -242,7 +304,9 @@ const exerciseLibrary = <Exercise>[
       Setting.gym,
       'Start from a full hang, pull your chest toward the bar. Use a band or '
           'assisted machine if needed.',
-      stresses: {Limitation.shoulders}),
+      stresses: {Limitation.shoulders},
+      benchmark: Benchmark.pullUp,
+      minAbility: Ability.few),
   Exercise(
       'db_pullover',
       'Dumbbell pullover',
@@ -323,7 +387,9 @@ const exerciseLibrary = <Exercise>[
       Pattern.triceps,
       Setting.bodyweight,
       'Hands under your shoulders, elbows brushing your ribs on the way down.',
-      stresses: {Limitation.wrists}),
+      stresses: {Limitation.wrists},
+      benchmark: Benchmark.pushUp,
+      minAbility: Ability.some),
 
   // Calves
   Exercise(
@@ -370,6 +436,89 @@ const exerciseLibrary = <Exercise>[
   Exercise('glute_bridge', 'Glute bridge', Pattern.glutes, Setting.bodyweight,
       'Feet flat, drive your hips up, squeeze at the top, lower slowly.',
       beginnerFriendly: true),
+
+  // Cardio. Listed in the order they are preferred.
+  Exercise(
+      'jog',
+      'Jogging',
+      Pattern.cardio,
+      Setting.bodyweight,
+      'A pace where you could still talk in short sentences. Slow down '
+          'rather than stop.',
+      beginnerFriendly: true,
+      stresses: {Limitation.knees},
+      benchmark: Benchmark.jog,
+      minAbility: Ability.some,
+      cardioKind: CardioKind.run),
+  Exercise(
+      'walk_jog',
+      'Walk and jog intervals',
+      Pattern.cardio,
+      Setting.bodyweight,
+      'Jog easily for 1 minute, then walk for 2, and repeat. Build up the '
+          'jogging time week by week.',
+      beginnerFriendly: true,
+      stresses: {Limitation.knees},
+      benchmark: Benchmark.jog,
+      maxAbility: Ability.few,
+      cardioKind: CardioKind.run),
+  Exercise(
+      'brisk_walk',
+      'Brisk walk',
+      Pattern.cardio,
+      Setting.bodyweight,
+      'Walk fast enough that your breathing picks up but you can still '
+          'talk. Outdoors, or on a treadmill with a little incline.',
+      beginnerFriendly: true,
+      cardioKind: CardioKind.walk),
+  Exercise(
+      'stationary_bike',
+      'Stationary bike',
+      Pattern.cardio,
+      Setting.gym,
+      'Seat at hip height, steady pedaling, medium resistance. You should '
+          'be able to hold a conversation.',
+      beginnerFriendly: true,
+      cardioKind: CardioKind.bike),
+  Exercise(
+      'elliptical',
+      'Elliptical',
+      Pattern.cardio,
+      Setting.gym,
+      'Stand tall, push and pull with your arms and legs, keep a steady '
+          'rhythm.',
+      beginnerFriendly: true,
+      cardioKind: CardioKind.other),
+  Exercise(
+      'rowing_machine',
+      'Rowing machine',
+      Pattern.cardio,
+      Setting.gym,
+      'Push with your legs first, then lean back and pull. Arms, then body, '
+          'then legs on the way back.',
+      stresses: {Limitation.lowerBack},
+      cardioKind: CardioKind.other),
+  Exercise(
+      'jump_rope',
+      'Jump rope',
+      Pattern.cardio,
+      Setting.dumbbells,
+      'Small hops on the balls of your feet, wrists turn the rope. Rest '
+          'whenever you trip.',
+      beginnerFriendly: true,
+      stresses: {Limitation.knees},
+      cardioKind: CardioKind.other),
+  Exercise(
+      'jumping_jacks',
+      'Jumping jacks',
+      Pattern.cardio,
+      Setting.bodyweight,
+      'Jump your feet out as your arms go overhead, then back in. A good '
+          'indoor option with no equipment.',
+      beginnerFriendly: true,
+      stresses: {Limitation.knees},
+      hasDemo: false,
+      cardioKind: CardioKind.other),
 ];
 
 Exercise? exerciseById(String id) {

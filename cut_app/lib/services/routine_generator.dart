@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../models/workout.dart';
 import 'exercise_library.dart';
 
@@ -95,6 +97,11 @@ const _lower = _DayTemplate('Lower', [
 List<_DayTemplate> _splitFor(WorkoutSurvey survey) {
   final days = survey.daysPerWeek;
   final beginner = survey.experience == Experience.beginner;
+  // Without equipment there are too few exercises for push, pull, and legs
+  // days to each be worth doing, so every day trains the whole body.
+  if (survey.setting == Setting.bodyweight) {
+    return [for (var i = 0; i < days; i++) _fullBody[i % _fullBody.length]];
+  }
   return switch (days) {
     <= 2 => _fullBody.sublist(0, 2),
     3 when beginner => _fullBody,
@@ -105,9 +112,31 @@ List<_DayTemplate> _splitFor(WorkoutSurvey survey) {
   };
 }
 
-/// How many exercises fit in the time the user has.
+/// Minutes of cardio after the weights on each training day.
+int _finisherMinutes(WorkoutSurvey survey) {
+  if (survey.cardio == CardioAmount.none) return 0;
+  var minutes = survey.cardio == CardioAmount.regular ? 15 : 10;
+  if (survey.goal == TrainingGoal.fatLoss) minutes += 5;
+  if (survey.experience == Experience.beginner && minutes > 15) minutes = 15;
+  // Short sessions cannot give a third of their time to it.
+  return min(minutes, survey.minutes ~/ 3);
+}
+
+/// Extra days of nothing but cardio, for people who want a lot of it.
+int _cardioDays(WorkoutSurvey survey) {
+  if (survey.cardio != CardioAmount.regular) return 0;
+  return switch (survey.daysPerWeek) { <= 3 => 2, 4 => 1, _ => 0 };
+}
+
+int _cardioDayMinutes(WorkoutSurvey survey) {
+  var minutes = survey.goal == TrainingGoal.fatLoss ? 35 : 30;
+  if (survey.experience == Experience.beginner) minutes = 20;
+  return min(minutes, survey.minutes);
+}
+
+/// How many exercises fit in the time the user has, after the cardio.
 int _exerciseCount(WorkoutSurvey survey) {
-  final count = switch (survey.minutes) {
+  final count = switch (survey.minutes - _finisherMinutes(survey)) {
     <= 30 => 4,
     <= 45 => 5,
     <= 60 => 6,
@@ -117,18 +146,55 @@ int _exerciseCount(WorkoutSurvey survey) {
 }
 
 /// Exercises that suit the user for [pattern], best first.
-List<Exercise> _candidates(Pattern pattern, WorkoutSurvey survey) {
+///
+/// A routine only uses what the user can do now and has not rejected. A swap
+/// ([forSwap]) also offers harder or easier versions and ones they swapped
+/// away from earlier, since they may want to try one.
+List<Exercise> _candidates(
+  Pattern pattern,
+  WorkoutSurvey survey, {
+  bool forSwap = false,
+}) {
   final fits = [
     for (final exercise in exerciseLibrary)
       if (exercise.pattern == pattern &&
           exercise.needs.index <= survey.setting.index &&
-          exercise.stresses.intersection(survey.limitations).isEmpty)
+          exercise.stresses.intersection(survey.limitations).isEmpty &&
+          (forSwap ||
+              (exercise.suits(survey) &&
+                  !survey.avoided.contains(exercise.id))))
         exercise,
   ];
+  if (pattern == Pattern.cardio && !forSwap) {
+    // Walking, jogging, or cycling if they said so and it is possible.
+    final liked = [
+      for (final e in fits)
+        if (_matchesPreference(e, survey.cardioPref)) e,
+    ];
+    if (liked.isNotEmpty) return liked;
+  }
   if (survey.experience != Experience.beginner) return fits;
   final easy = fits.where((e) => e.beginnerFriendly).toList();
   return easy.isEmpty ? fits : easy;
 }
+
+bool _matchesPreference(Exercise exercise, CardioPref pref) => switch (pref) {
+      CardioPref.any => true,
+      CardioPref.walk => exercise.cardioKind == CardioKind.walk,
+      CardioPref.run => exercise.cardioKind == CardioKind.run,
+      CardioPref.bike => exercise.cardioKind == CardioKind.bike,
+    };
+
+RoutineExercise _prescribeCardio(Exercise exercise, int minutes) =>
+    RoutineExercise(
+      exerciseId: exercise.id,
+      name: exercise.name,
+      sets: 1,
+      reps: '$minutes min',
+      restSeconds: 0,
+      cue: exercise.cue,
+      minutes: minutes,
+    );
 
 RoutineExercise _prescribe(Exercise exercise, WorkoutSurvey survey) {
   final compound = exercise.pattern.isCompound;
@@ -192,9 +258,24 @@ WorkoutRoutine generateRoutine(WorkoutSurvey survey, {DateTime? now}) {
       final exercise = _pick(slot, survey, chosen, timesUsed);
       if (exercise != null) chosen.add(exercise);
     }
+    _topUp(chosen, survey, timesUsed, min(limit, _minimumPerDay));
+    final exercises = [for (final e in chosen) _prescribe(e, survey)];
+    final finisherMinutes = _finisherMinutes(survey);
+    if (finisherMinutes > 0) {
+      final finisher = _pick(const [Pattern.cardio], survey, chosen, timesUsed);
+      if (finisher != null) {
+        exercises.add(_prescribeCardio(finisher, finisherMinutes));
+      }
+    }
+    days.add(RoutineDay(name: template.name, exercises: exercises));
+  }
+
+  for (var i = 0; i < _cardioDays(survey); i++) {
+    final cardio = _pick(const [Pattern.cardio], survey, const [], timesUsed);
+    if (cardio == null) break;
     days.add(RoutineDay(
-      name: template.name,
-      exercises: [for (final e in chosen) _prescribe(e, survey)],
+      name: 'Cardio',
+      exercises: [_prescribeCardio(cardio, _cardioDayMinutes(survey))],
     ));
   }
 
@@ -203,6 +284,33 @@ WorkoutRoutine generateRoutine(WorkoutSurvey survey, {DateTime? now}) {
     days: _numbered(days),
     createdAt: now ?? DateTime.now(),
   );
+}
+
+/// A day should never be nearly empty. When the user's equipment, limits, and
+/// abilities rule out most of a day's template, these are added in turn.
+const _minimumPerDay = 3;
+const _fillers = <_Slot>[
+  [Pattern.core],
+  [Pattern.glutes],
+  [Pattern.squat],
+  [Pattern.horizontalPull],
+  [Pattern.hinge],
+  [Pattern.calves],
+  [Pattern.lunge],
+  [Pattern.rearDelt],
+];
+
+void _topUp(
+  List<Exercise> chosen,
+  WorkoutSurvey survey,
+  Map<Pattern, int> timesUsed,
+  int wanted,
+) {
+  for (final slot in _fillers) {
+    if (chosen.length >= wanted) return;
+    final exercise = _pick(slot, survey, chosen, timesUsed);
+    if (exercise != null) chosen.add(exercise);
+  }
 }
 
 /// The first pattern in [slot] that has an unused exercise. Each time a
@@ -246,7 +354,7 @@ List<Exercise> alternativesFor(
   if (original == null) return const [];
   final inDay = {for (final e in day.exercises) e.exerciseId};
   return [
-    for (final option in _candidates(original.pattern, survey))
+    for (final option in _candidates(original.pattern, survey, forSwap: true))
       if (!inDay.contains(option.id)) option,
   ];
 }
@@ -258,7 +366,10 @@ RoutineExercise swapExercise(
   Exercise replacement,
   WorkoutSurvey survey,
 ) =>
-    _prescribe(replacement, survey);
+    replacement.isCardio
+        // Keep how long they were going to do it.
+        ? _prescribeCardio(replacement, current.minutes ?? 15)
+        : _prescribe(replacement, survey);
 
 /// General advice that goes with every routine.
 List<String> routineTips(WorkoutSurvey survey) => [
@@ -268,6 +379,9 @@ List<String> routineTips(WorkoutSurvey survey) => [
           'reps should be hard, but your form should stay clean.',
       'When you reach the top of the rep range on every set, add a little '
           'weight next session. That is how you keep progressing.',
+      if (survey.cardio != CardioAmount.none)
+        'Keep cardio at an easy pace where you can still talk. If it feels '
+            'too easy for a few sessions in a row, add 2–5 minutes.',
       if (survey.goal == TrainingGoal.fatLoss)
         'Daily walking helps a lot when cutting. Aim for a steady step count '
             'on your rest days too.',

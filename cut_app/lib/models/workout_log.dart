@@ -23,16 +23,21 @@ class LoggedExercise {
   final String name;
   final List<LoggedSet> sets;
 
+  /// Cardio is logged as one entry whose [LoggedSet.reps] is the minutes.
+  final bool cardio;
+
   const LoggedExercise({
     required this.exerciseId,
     required this.name,
     required this.sets,
+    this.cardio = false,
   });
 
   Map<String, dynamic> toJson() => {
         'exerciseId': exerciseId,
         'name': name,
         'sets': [for (final s in sets) s.toJson()],
+        if (cardio) 'cardio': true,
       };
 
   factory LoggedExercise.fromJson(Map<String, dynamic> json) => LoggedExercise(
@@ -42,6 +47,7 @@ class LoggedExercise {
           for (final s in json['sets'] as List<dynamic>)
             LoggedSet.fromJson(Map<String, dynamic>.from(s as Map)),
         ],
+        cardio: json['cardio'] == true,
       );
 }
 
@@ -61,7 +67,14 @@ class WorkoutSession {
     required this.exercises,
   });
 
-  int get totalSets => exercises.fold(0, (sum, e) => sum + e.sets.length);
+  /// Sets of weights and bodyweight work. Cardio is counted in minutes.
+  int get totalSets => exercises
+      .where((e) => !e.cardio)
+      .fold(0, (sum, e) => sum + e.sets.length);
+
+  int get cardioMinutes => exercises
+      .where((e) => e.cardio)
+      .fold(0, (sum, e) => sum + e.sets.fold(0, (m, set) => m + set.reps));
 
   /// Weight lifted: kg times reps, summed. Timed exercises do not count.
   double get volumeKg => exercises.fold(

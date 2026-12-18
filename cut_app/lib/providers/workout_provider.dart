@@ -19,11 +19,18 @@ class RoutineNotifier extends Notifier<WorkoutRoutine?> {
     final routine = state;
     if (routine == null) return Future.value();
     final day = routine.days[dayIndex];
+    final removed = day.exercises[exerciseIndex];
     final updated = day.withExercise(
       exerciseIndex,
-      swapExercise(day.exercises[exerciseIndex], replacement, routine.survey),
+      swapExercise(removed, replacement, routine.survey),
     );
-    return _save(routine.withDay(dayIndex, updated));
+    // Remember what they swapped away from, so that it does not come back
+    // when they build a new routine.
+    final survey = routine.survey.withAvoided({
+      ...routine.survey.avoided,
+      removed.exerciseId,
+    }..remove(replacement.id));
+    return _save(routine.withDay(dayIndex, updated).withSurvey(survey));
   }
 
   Future<void> clear() async {
@@ -49,8 +56,10 @@ class SessionsNotifier extends Notifier<List<WorkoutSession>> {
   Future<void> add(WorkoutSession session) =>
       _save([session, ...state]..sort((a, b) => b.id.compareTo(a.id)));
 
-  Future<void> remove(int id) =>
-      _save([for (final s in state) if (s.id != id) s]);
+  Future<void> remove(int id) => _save([
+        for (final s in state)
+          if (s.id != id) s
+      ]);
 
   Future<void> _save(List<WorkoutSession> sessions) async {
     state = sessions;
