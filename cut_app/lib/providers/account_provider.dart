@@ -8,6 +8,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../models/cloud_data.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/storage_service.dart';
 import 'calorie_provider.dart';
 import 'food_provider.dart';
 import 'workout_provider.dart';
@@ -94,29 +95,60 @@ class SyncNotifier extends Notifier<SyncStatus> {
     final storage = ref.read(storageServiceProvider);
     if (!storage.hasUnsyncedChanges) return true;
 
+    state = SyncStatus.syncing;
+    // Food and workouts are uploaded on their own, so that trouble with one
+    // never keeps the other from being backed up.
+    final results = [
+      if (storage.hasUnsyncedMain) await _pushMain(cloud, userId, storage),
+      if (storage.hasUnsyncedWorkouts)
+        await _pushWorkouts(cloud, userId, storage),
+    ];
+    final ok = results.every((done) => done);
+    state = ok ? SyncStatus.synced : SyncStatus.failed;
+    return ok;
+  }
+
+  Future<bool> _pushMain(
+    CloudSyncService cloud,
+    String userId,
+    StorageService storage,
+  ) async {
     final days = storage.loadUnsyncedDays();
     final foods = storage.loadUnsyncedFoods();
     final profile = storage.isProfileUnsynced
         ? storage.loadProfile(kDefaultUserProfile)
         : null;
-
-    state = SyncStatus.syncing;
     try {
       // Offline, Firestore never reports back, hence the timeout.
       await cloud
           .push(userId, profile: profile, days: days, foods: foods)
           .timeout(_cloudTimeout);
       if (ref.read(accountProvider) == userId) {
-        await storage.markSynced(
-          days: days,
-          foods: foods,
-          profile: profile,
-        );
+        await storage.markSynced(days: days, foods: foods, profile: profile);
       }
-      state = SyncStatus.synced;
       return true;
     } catch (_) {
-      state = SyncStatus.failed;
+      return false;
+    }
+  }
+
+  Future<bool> _pushWorkouts(
+    CloudSyncService cloud,
+    String userId,
+    StorageService storage,
+  ) async {
+    final routine = storage.loadUnsyncedRoutine();
+    final sessions = storage.loadUnsyncedSessions();
+    try {
+      await cloud
+          .pushWorkouts(userId, routine: routine, sessions: sessions)
+          .timeout(_cloudTimeout);
+      if (ref.read(accountProvider) == userId) {
+        await storage.markWorkoutsSynced(routine: routine, sessions: sessions);
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Could not back up workouts: $e');
       return false;
     }
   }

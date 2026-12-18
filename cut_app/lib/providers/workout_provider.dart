@@ -4,6 +4,8 @@ import '../models/workout.dart';
 import '../models/workout_log.dart';
 import '../services/exercise_library.dart';
 import '../services/routine_generator.dart';
+import '../services/storage_service.dart';
+import 'account_provider.dart';
 import 'calorie_provider.dart';
 
 /// The user's current routine, or null before they have taken the survey.
@@ -33,14 +35,13 @@ class RoutineNotifier extends Notifier<WorkoutRoutine?> {
     return _save(routine.withDay(dayIndex, updated).withSurvey(survey));
   }
 
-  Future<void> clear() async {
-    state = null;
-    await ref.read(storageServiceProvider).saveRoutine(null);
-  }
-
   Future<void> _save(WorkoutRoutine routine) async {
+    // Read first: ref is off limits once the account has changed.
+    final storage = ref.read(storageServiceProvider);
+    final sync = ref.read(syncProvider.notifier);
     state = routine;
-    await ref.read(storageServiceProvider).saveRoutine(routine);
+    await storage.saveRoutine(routine);
+    sync.request();
   }
 }
 
@@ -53,17 +54,30 @@ class SessionsNotifier extends Notifier<List<WorkoutSession>> {
   List<WorkoutSession> build() =>
       ref.read(storageServiceProvider).loadSessions();
 
-  Future<void> add(WorkoutSession session) =>
-      _save([session, ...state]..sort((a, b) => b.id.compareTo(a.id)));
+  Future<void> add(WorkoutSession session) => _change(
+        (sessions) =>
+            [session, ...sessions]..sort((a, b) => b.id.compareTo(a.id)),
+        (storage) => storage.saveSession(session),
+      );
 
-  Future<void> remove(int id) => _save([
-        for (final s in state)
-          if (s.id != id) s
-      ]);
+  Future<void> remove(int id) => _change(
+        (sessions) => [
+          for (final s in sessions)
+            if (s.id != id) s
+        ],
+        (storage) => storage.deleteSession(id),
+      );
 
-  Future<void> _save(List<WorkoutSession> sessions) async {
-    state = sessions;
-    await ref.read(storageServiceProvider).saveSessions(sessions);
+  Future<void> _change(
+    List<WorkoutSession> Function(List<WorkoutSession>) change,
+    Future<void> Function(StorageService) save,
+  ) async {
+    // Read first: ref is off limits once the account has changed.
+    final storage = ref.read(storageServiceProvider);
+    final sync = ref.read(syncProvider.notifier);
+    state = change(state);
+    await save(storage);
+    sync.request();
   }
 }
 

@@ -47,6 +47,12 @@ class FakeCloud implements CloudSyncService {
   final profiles = <String, UserProfile>{};
   final days = <String, Map<String, Map<String, dynamic>>>{};
   final foods = <String, Map<String, Map<String, dynamic>>>{};
+  final routines = <String, Map<String, dynamic>>{};
+  final sessions = <String, Map<String, Map<String, dynamic>>>{};
+
+  /// Simulates the Firestore rules not allowing the workouts document yet:
+  /// it can be neither read nor written, while everything else works.
+  bool workoutsDenied = false;
 
   /// Offline, Firestore uploads never complete and downloads fail.
   bool offline = false;
@@ -54,12 +60,36 @@ class FakeCloud implements CloudSyncService {
   @override
   Future<CloudData?> fetch(String userId) async {
     if (offline) throw Exception('offline');
-    if (!profiles.containsKey(userId) && !days.containsKey(userId)) return null;
+    final hasWorkouts =
+        routines.containsKey(userId) || sessions.containsKey(userId);
+    if (!profiles.containsKey(userId) &&
+        !days.containsKey(userId) &&
+        !hasWorkouts) {
+      return null;
+    }
     return CloudData(
       profile: profiles[userId],
       days: {...?days[userId]},
       foods: {...?foods[userId]},
+      workouts: workoutsDenied
+          ? null
+          : CloudWorkouts(
+              routine: routines[userId],
+              sessions: {...?sessions[userId]},
+            ),
     );
+  }
+
+  @override
+  Future<void> pushWorkouts(
+    String userId, {
+    Map<String, dynamic>? routine,
+    Map<String, Map<String, dynamic>> sessions = const {},
+  }) async {
+    if (offline) return Completer<void>().future;
+    if (workoutsDenied) throw Exception('permission-denied');
+    if (routine != null) routines[userId] = routine;
+    this.sessions.putIfAbsent(userId, () => {}).addAll(sessions);
   }
 
   @override

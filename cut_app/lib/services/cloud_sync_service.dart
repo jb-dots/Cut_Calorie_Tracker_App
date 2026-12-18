@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../models/cloud_data.dart';
 import '../models/user_profile.dart';
@@ -16,12 +17,54 @@ class CloudSyncService {
   DocumentReference<Map<String, dynamic>> _doc(String userId) =>
       _db.collection('cut_users').doc(userId);
 
+  DocumentReference<Map<String, dynamic>> _workoutsDoc(String userId) =>
+      _doc(userId).collection('workouts').doc('data');
+
   /// Returns null if the user has nothing in the cloud yet. Throws if offline.
+  ///
+  /// Workouts are read separately and never make this fail: if they cannot be
+  /// read, the food log and profile still load.
   Future<CloudData?> fetch(String userId) async {
     final snapshot =
         await _doc(userId).get(const GetOptions(source: Source.server));
+    final workouts = await _fetchWorkouts(userId);
     final data = snapshot.data();
-    return data == null ? null : parse(data);
+    if (data == null && (workouts == null || workouts.isEmpty)) return null;
+    return parse(data ?? const {}, workouts: workouts);
+  }
+
+  Future<CloudWorkouts?> _fetchWorkouts(String userId) async {
+    try {
+      final snapshot = await _workoutsDoc(userId)
+          .get(const GetOptions(source: Source.server));
+      final data = snapshot.data();
+      return data == null ? const CloudWorkouts() : parseWorkouts(data);
+    } catch (e) {
+      debugPrint('Could not load workouts: $e');
+      return null;
+    }
+  }
+
+  /// Uploads the routine and the workouts given; the rest is left alone.
+  Future<void> pushWorkouts(
+    String userId, {
+    Map<String, dynamic>? routine,
+    Map<String, Map<String, dynamic>> sessions = const {},
+  }) {
+    return _workoutsDoc(userId).set({
+      if (routine != null) 'routine': routine,
+      // An empty map would overwrite every workout, even when merging.
+      if (sessions.isNotEmpty) 'sessions': sessions,
+      'syncedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  static CloudWorkouts parseWorkouts(Map<String, dynamic> data) {
+    final routine = data['routine'];
+    return CloudWorkouts(
+      routine: routine is Map ? Map<String, dynamic>.from(routine) : null,
+      sessions: _mapOfMaps(data['sessions']),
+    );
   }
 
   /// Uploads only what is given; everything else in the cloud is left alone.
@@ -47,7 +90,7 @@ class CloudSyncService {
             if (value is Map) key.toString(): Map<String, dynamic>.from(value),
       };
 
-  static CloudData parse(Map<String, dynamic> data) {
+  static CloudData parse(Map<String, dynamic> data, {CloudWorkouts? workouts}) {
     UserProfile? profile;
     final rawProfile = data['profile'];
     if (rawProfile is Map) {
@@ -66,6 +109,7 @@ class CloudSyncService {
       foods: _mapOfMaps(data['foods']),
       legacyDay: updatedAt is Timestamp ? dayKey(updatedAt.toDate()) : null,
       legacyLog: legacyLog is List ? legacyLog : const [],
+      workouts: workouts,
     );
   }
 }

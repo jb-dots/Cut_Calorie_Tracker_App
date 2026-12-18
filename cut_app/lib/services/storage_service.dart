@@ -29,6 +29,8 @@ class StorageService {
   static const _keyUnsyncedFoods = 'cutUnsyncedFoods';
   static const _keyRoutine = 'cutWorkoutRoutine';
   static const _keySessions = 'cutWorkoutSessions';
+  static const _keyUnsyncedRoutine = 'cutUnsyncedRoutine';
+  static const _keyUnsyncedSessions = 'cutUnsyncedSessions';
 
   // Written by the first app versions; only read to migrate.
   static const _keyLegacyLog = 'cutLog';
@@ -161,7 +163,8 @@ class StorageService {
 
   // ── Workout routine ───────────────────────────────────────────────────────
 
-  /// Kept on this device only, for now.
+  bool get hasRoutine => _prefs.containsKey(_keyRoutine);
+
   WorkoutRoutine? loadRoutine() {
     final raw = _prefs.getString(_keyRoutine);
     if (raw == null || raw.isEmpty) return null;
@@ -172,33 +175,83 @@ class StorageService {
     }
   }
 
+  /// Passing null removes the routine from this device only.
   Future<void> saveRoutine(WorkoutRoutine? routine) => routine == null
-      ? _prefs.remove(_keyRoutine)
-      : _prefs.setString(_keyRoutine, jsonEncode(routine.toJson()));
+      ? _writeRoutine(null, false)
+      : _writeRoutine(routine, true);
+
+  Future<void> _writeRoutine(WorkoutRoutine? routine, bool unsynced) async {
+    await Future.wait([
+      routine == null
+          ? _prefs.remove(_keyRoutine)
+          : _prefs.setString(_keyRoutine, jsonEncode(routine.toJson())),
+      _prefs.setBool(_keyUnsyncedRoutine, unsynced),
+    ]);
+  }
+
+  /// A routine from before backups existed counts as unsynced, so that it
+  /// gets backed up too.
+  bool get isRoutineUnsynced =>
+      _prefs.getBool(_keyUnsyncedRoutine) ?? hasRoutine;
 
   // ── Workout history ───────────────────────────────────────────────────────
 
-  /// Newest first. Kept on this device only, for now.
+  /// Newest first. Deleted workouts stay in storage, marked as deleted, so
+  /// that the deletion reaches the user's other devices.
   List<WorkoutSession> loadSessions() {
     final sessions = <WorkoutSession>[];
-    try {
-      final decoded = jsonDecode(_prefs.getString(_keySessions) ?? '[]');
-      for (final json in decoded as List<dynamic>) {
-        try {
-          sessions.add(
-              WorkoutSession.fromJson(Map<String, dynamic>.from(json as Map)));
-        } catch (_) {
-          // Skip an unreadable session and keep the rest.
-        }
+    for (final json in _loadSessionMap().values) {
+      if (json['deleted'] == true) continue;
+      try {
+        sessions.add(WorkoutSession.fromJson(json));
+      } catch (_) {
+        // Skip an unreadable workout and keep the rest.
       }
-    } catch (_) {
-      // Unreadable history: start over.
     }
     return sessions..sort((a, b) => b.id.compareTo(a.id));
   }
 
-  Future<void> saveSessions(List<WorkoutSession> sessions) => _prefs.setString(
-      _keySessions, jsonEncode([for (final s in sessions) s.toJson()]));
+  Future<void> saveSession(WorkoutSession session) =>
+      _writeSession('${session.id}', {...session.toJson(), 'deleted': false});
+
+  Future<void> deleteSession(int id) =>
+      _writeSession('$id', {...?_loadSessionMap()['$id'], 'deleted': true});
+
+  Future<void> _writeSession(String id, Map<String, dynamic> json) async {
+    final sessions = _loadSessionMap()..[id] = json;
+    await Future.wait([
+      _saveSessionMap(sessions),
+      _prefs.setStringList(
+          _keyUnsyncedSessions, {..._unsyncedSessions, id}.toList()),
+    ]);
+  }
+
+  Map<String, Map<String, dynamic>> _loadSessionMap() {
+    try {
+      final decoded = jsonDecode(_prefs.getString(_keySessions) ?? '{}');
+      // The first version kept a plain list.
+      if (decoded is List) {
+        return {
+          for (final json in decoded.whereType<Map>())
+            '${json['id']}': {...Map<String, dynamic>.from(json)},
+        };
+      }
+      return {
+        for (final MapEntry(:key, :value) in (decoded as Map).entries)
+          key as String: Map<String, dynamic>.from(value as Map),
+      };
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _saveSessionMap(Map<String, Map<String, dynamic>> sessions) =>
+      _prefs.setString(_keySessions, jsonEncode(sessions));
+
+  /// Workouts from before backups existed count as unsynced.
+  Set<String> get _unsyncedSessions =>
+      (_prefs.getStringList(_keyUnsyncedSessions) ?? _loadSessionMap().keys)
+          .toSet();
 
   // ── Profile and flags ─────────────────────────────────────────────────────
 
@@ -249,6 +302,8 @@ class StorageService {
       _prefs.remove(_keyFoods),
       _prefs.remove(_keyRoutine),
       _prefs.remove(_keySessions),
+      _prefs.remove(_keyUnsyncedRoutine),
+      _prefs.remove(_keyUnsyncedSessions),
       _prefs.remove(_keyUnsyncedFoods),
       _prefs.remove(_keyLegacyLog),
       _prefs.remove(_keyLegacyDate),
@@ -267,10 +322,17 @@ class StorageService {
 
   bool get isProfileUnsynced => _prefs.getBool(_keyUnsyncedProfile) ?? false;
 
-  bool get hasUnsyncedChanges =>
+  /// The profile, food, and water, which share one cloud document.
+  bool get hasUnsyncedMain =>
       isProfileUnsynced ||
       _unsyncedFoods.isNotEmpty ||
       unsyncedDays().isNotEmpty;
+
+  /// The routine and workout history, which have a document of their own.
+  bool get hasUnsyncedWorkouts =>
+      isRoutineUnsynced || _unsyncedSessions.isNotEmpty;
+
+  bool get hasUnsyncedChanges => hasUnsyncedMain || hasUnsyncedWorkouts;
 
   Future<void> _saveUnsyncedDays(Set<String> days) =>
       _prefs.setStringList(_keyUnsyncedDays, days.toList());
@@ -288,6 +350,44 @@ class StorageService {
       for (final id in _unsyncedFoods)
         if (foods[id] != null) id: foods[id]!,
     };
+  }
+
+  /// The routine as JSON, if it has not been uploaded.
+  Map<String, dynamic>? loadUnsyncedRoutine() {
+    final raw = _prefs.getString(_keyRoutine);
+    if (raw == null || !isRoutineUnsynced) return null;
+    try {
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Map<String, Map<String, dynamic>> loadUnsyncedSessions() {
+    final sessions = _loadSessionMap();
+    return {
+      for (final id in _unsyncedSessions)
+        if (sessions[id] != null) id: sessions[id]!,
+    };
+  }
+
+  /// Marks a workout upload as done, except for anything changed while it was
+  /// running.
+  Future<void> markWorkoutsSynced({
+    Map<String, dynamic>? routine,
+    Map<String, Map<String, dynamic>> sessions = const {},
+  }) async {
+    final current = _loadSessionMap();
+    final unsynced = _unsyncedSessions
+      ..removeWhere(
+          (id) => jsonEncode(sessions[id]) == jsonEncode(current[id]));
+    final routineSynced =
+        routine != null && jsonEncode(routine) == _prefs.getString(_keyRoutine);
+
+    await Future.wait([
+      _prefs.setStringList(_keyUnsyncedSessions, unsynced.toList()),
+      if (routineSynced) _prefs.setBool(_keyUnsyncedRoutine, false),
+    ]);
   }
 
   /// Marks an upload as done, except for anything edited while it was running.
@@ -348,7 +448,9 @@ class StorageService {
     }
 
     final profile = cloud.profile;
+    final workouts = cloud.workouts;
     await Future.wait([
+      if (workouts != null) _mergeWorkouts(workouts, adopting: adopting),
       _saveFoods(foods),
       _saveHistory(history),
       _saveUnsyncedDays(unsynced),
@@ -357,6 +459,34 @@ class StorageService {
       else if (profile == null && hasProfile)
         _prefs.setBool(_keyUnsyncedProfile, true),
     ]);
+  }
+
+  /// Unsynced local workouts win over the cloud, like everything else. When
+  /// [adopting] guest data, the account's routine wins instead.
+  Future<void> _mergeWorkouts(
+    CloudWorkouts cloud, {
+    required bool adopting,
+  }) async {
+    final cloudRoutine = cloud.routine;
+    final Future<void> routine;
+    if (cloudRoutine != null && (adopting || !isRoutineUnsynced)) {
+      routine = Future.wait([
+        _prefs.setString(_keyRoutine, jsonEncode(cloudRoutine)),
+        _prefs.setBool(_keyUnsyncedRoutine, false),
+      ]);
+    } else if (cloudRoutine == null && hasRoutine) {
+      // Nothing in the cloud yet, so this one needs uploading.
+      routine = _prefs.setBool(_keyUnsyncedRoutine, true);
+    } else {
+      routine = Future.value();
+    }
+
+    final sessions = _loadSessionMap();
+    final unsynced = _unsyncedSessions;
+    for (final MapEntry(key: id, value: remote) in cloud.sessions.entries) {
+      if (!unsynced.contains(id)) sessions[id] = remote;
+    }
+    await Future.wait([routine, _saveSessionMap(sessions)]);
   }
 
   static Map<String, dynamic> _combineDays(dynamic remote, dynamic local) {
