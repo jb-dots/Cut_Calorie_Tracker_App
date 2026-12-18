@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/workout.dart';
-import '../models/workout_log.dart';
 import '../providers/workout_provider.dart';
 import '../services/exercise_library.dart';
 import '../services/routine_generator.dart';
@@ -12,6 +11,7 @@ import '../theme/app_colors.dart';
 import '../widgets/exercise_demo.dart';
 import '../widgets/section_card.dart';
 import '../utils/format.dart';
+import 'workout_history_screen.dart';
 import 'workout_session_screen.dart';
 import 'workout_survey_screen.dart';
 
@@ -513,40 +513,14 @@ class _ExerciseSheet extends StatelessWidget {
   }
 }
 
-/// The last few finished workouts, with a way to remove a mistaken one.
+/// The last few finished workouts. History is kept, so there is no delete.
 class _RecentWorkouts extends ConsumerWidget {
   const _RecentWorkouts();
 
-  Future<void> _confirmDelete(
-    BuildContext context,
-    WidgetRef ref,
-    WorkoutSession session,
-  ) async {
-    final notifier = ref.read(sessionsProvider.notifier);
-    final remove = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('Delete this workout?'),
-        content: Text('${session.dayName} will be removed from your history.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (remove == true) await notifier.remove(session.id);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sessions = ref.watch(sessionsProvider).take(5).toList();
+    final all = ref.watch(sessionsProvider);
+    final sessions = all.take(5).toList();
     if (sessions.isEmpty) return const SizedBox.shrink();
 
     return Padding(
@@ -595,14 +569,19 @@ class _RecentWorkouts extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => _confirmDelete(context, ref, session),
-                    tooltip: 'Delete workout',
-                    icon: const Icon(Icons.delete_outline, size: 20),
-                    color: AppColors.faint,
-                  ),
                 ],
               ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const WorkoutHistoryScreen(),
+                  ),
+                ),
+                child: Text('SEE ALL HISTORY (${all.length})'),
+              ),
+            ),
           ],
         ),
       ),

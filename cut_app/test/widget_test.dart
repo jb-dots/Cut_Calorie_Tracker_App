@@ -83,7 +83,17 @@ void main() {
     await tapButton(tester, 'SAVE CHANGES');
     expect(find.text('1 cup (160 g)'), findsOneWidget);
 
+    // Cancelling keeps the entry.
     await tester.tap(find.byTooltip('Delete entry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this entry?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 cup (160 g)'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Delete entry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(find.text('1 cup (160 g)'), findsNothing);
     await tapButton(tester, 'UNDO');
@@ -99,8 +109,8 @@ void main() {
       await tester.enterText(find.byType(TextField).at(i), text);
     }
     await tapButton(tester, 'SAVE FOOD');
-    expect(find.text('240 kcal per 100 g • macros are estimates'),
-        findsOneWidget);
+    expect(
+        find.text('240 kcal per 100 g • macros are estimates'), findsOneWidget);
     await tapButton(tester, 'ADD TO LOG');
 
     expect(find.text('MY FOODS'), findsOneWidget);

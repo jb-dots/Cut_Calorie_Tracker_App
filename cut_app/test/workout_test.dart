@@ -677,6 +677,18 @@ void main() {
     expect(find.text('Workout saved.'), findsOneWidget);
     expect(find.text('RECENT WORKOUTS'), findsOneWidget);
 
+    // The full history lists it, with the sets inside.
+    await tester.ensureVisible(find.text('SEE ALL HISTORY (1)'));
+    await tester.tap(find.text('SEE ALL HISTORY (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('WORKOUT HISTORY'), findsOneWidget);
+    expect(find.text('THIS WEEK'), findsOneWidget);
+    await tester.tap(find.text(routine.days.first.name));
+    await tester.pumpAndSettle();
+    expect(find.text('40 kg × 10'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
     final saved = StorageService(prefs).loadSessions();
     expect(saved, hasLength(1));
     expect(saved.single.exercises.single.exerciseId, first.exerciseId);

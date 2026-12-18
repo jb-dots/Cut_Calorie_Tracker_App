@@ -58,7 +58,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (updated != null) ref.read(foodLogProvider.notifier).replace(updated);
   }
 
-  void _delete(FoodEntry entry) {
+  Future<void> _delete(FoodEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: const Text(
+          'Delete this entry?',
+          style: TextStyle(color: AppColors.text),
+        ),
+        content: Text(
+          '${entry.name} will be removed from your log.',
+          style: const TextStyle(color: AppColors.muted),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     final log = ref.read(foodLogProvider.notifier);
     log.remove(entry.id);
     ScaffoldMessenger.of(context)
