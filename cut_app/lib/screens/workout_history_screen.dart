@@ -20,7 +20,7 @@ class WorkoutHistoryScreen extends ConsumerWidget {
         .subtract(Duration(days: now.weekday - 1));
     final thisWeek =
         sessions.where((s) => !s.finishedAt.isBefore(weekStart)).length;
-    final lifted = sessions.fold<double>(0, (sum, s) => sum + s.volumeKg);
+    final sets = sessions.fold<int>(0, (sum, s) => sum + s.totalSets);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -77,10 +77,7 @@ class WorkoutHistoryScreen extends ConsumerWidget {
                                 const SizedBox(width: 8),
                                 _Stat(label: 'THIS WEEK', value: '$thisWeek'),
                                 const SizedBox(width: 8),
-                                _Stat(
-                                  label: 'KG LIFTED',
-                                  value: formatWhole(lifted),
-                                ),
+                                _Stat(label: 'TOTAL SETS', value: '$sets'),
                               ],
                             ),
                             const SizedBox(height: 12),
@@ -163,7 +160,6 @@ class _SessionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final summary =
         '${session.totalSets > 0 ? '${session.totalSets} sets' : ''}'
-        '${session.volumeKg > 0 ? ' · ${formatWhole(session.volumeKg)} kg lifted' : ''}'
         '${session.cardioMinutes > 0 ? '${session.totalSets > 0 ? ' · ' : ''}${session.cardioMinutes} min cardio' : ''}';
 
     return SectionCard(

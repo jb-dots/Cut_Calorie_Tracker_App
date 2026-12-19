@@ -10,7 +10,6 @@ import '../services/routine_generator.dart';
 import '../theme/app_colors.dart';
 import '../widgets/exercise_demo.dart';
 import '../widgets/section_card.dart';
-import '../utils/format.dart';
 import 'workout_history_screen.dart';
 import 'workout_session_screen.dart';
 import 'workout_survey_screen.dart';
@@ -558,7 +557,6 @@ class _RecentWorkouts extends ConsumerWidget {
                           Text(
                             '${DateFormat.MMMd().format(session.finishedAt)}'
                             '${session.totalSets > 0 ? ' · ${session.totalSets} sets' : ''}'
-                            '${session.volumeKg > 0 ? ' · ${formatWhole(session.volumeKg)} kg lifted' : ''}'
                             '${session.cardioMinutes > 0 ? ' · ${session.cardioMinutes} min cardio' : ''}',
                             style: const TextStyle(
                               color: AppColors.muted,
