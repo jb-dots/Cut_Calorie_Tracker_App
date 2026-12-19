@@ -743,6 +743,16 @@ void main() {
     await tester.tap(find.text('START WORKOUT').first);
     await tester.pumpAndSettle();
 
+    // The rest bar fits as well.
+    await tester.enterText(find.byType(TextField).at(0), '40');
+    await tester.enterText(find.byType(TextField).at(1), '10');
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    expect(find.textContaining('REST '), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Skip'));
+    await tester.pump();
+
     // A second set puts "Remove last" next to "Add set"; a layout that
     // cannot fit both would throw an overflow here.
     await tester.ensureVisible(find.text('Add set').first);
@@ -751,6 +761,105 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Remove last'), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ticking a set starts a rest timer that can be adjusted',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({'cutOnboardingDone': true});
+    final prefs = await SharedPreferences.getInstance();
+    final routine = generateRoutine(survey(days: 3));
+    await StorageService(prefs).saveRoutine(routine);
+    final rest = routine.days.first.exercises.first.restSeconds;
+    String clock(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        foodCatalogProvider.overrideWithValue(catalog),
+      ],
+      child: const CutApp(),
+    ));
+    await tester.tap(find.text('Workout'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('START WORKOUT').first);
+    await tester.pump();
+    await tester.tap(find.text('START WORKOUT').first);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('REST '), findsNothing);
+    await tester.enterText(find.byType(TextField).at(0), '40');
+    await tester.enterText(find.byType(TextField).at(1), '10');
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    expect(find.text('REST  ${clock(rest)}'), findsOneWidget);
+
+    // It counts down.
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('REST  ${clock(rest - 5)}'), findsOneWidget);
+
+    // Time can be added or taken off.
+    await tester.tap(find.text('+15s'));
+    await tester.pump();
+    expect(find.text('REST  ${clock(rest - 5 + 15)}'), findsOneWidget);
+    await tester.tap(find.text('-15s'));
+    await tester.pump();
+    expect(find.text('REST  ${clock(rest - 5)}'), findsOneWidget);
+
+    // Skipping ends it, and so does un-ticking the set.
+    await tester.tap(find.text('Skip'));
+    await tester.pump();
+    expect(find.textContaining('REST '), findsNothing);
+
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    expect(find.textContaining('REST '), findsOneWidget);
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+    expect(find.textContaining('REST '), findsNothing);
+  });
+
+  testWidgets('The rest timer rings when time is up, then goes away',
+      (tester) async {
+    tester.view.physicalSize = const Size(500, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({'cutOnboardingDone': true});
+    final prefs = await SharedPreferences.getInstance();
+    final routine = generateRoutine(survey(days: 3));
+    await StorageService(prefs).saveRoutine(routine);
+    final rest = routine.days.first.exercises.first.restSeconds;
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        foodCatalogProvider.overrideWithValue(catalog),
+      ],
+      child: const CutApp(),
+    ));
+    await tester.tap(find.text('Workout'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('START WORKOUT').first);
+    await tester.pump();
+    await tester.tap(find.text('START WORKOUT').first);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).at(0), '40');
+    await tester.enterText(find.byType(TextField).at(1), '10');
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+
+    await tester.pump(Duration(seconds: rest));
+    expect(find.text('Rest over. Next set!'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Rest over. Next set!'), findsNothing);
+    expect(find.textContaining('REST '), findsNothing);
   });
 
   testWidgets('Leaving a workout with ticked sets asks first', (tester) async {

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/workout.dart';
@@ -43,6 +46,11 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
   late final List<LoggedExercise?> _last;
   bool _saving = false;
 
+  /// Seconds of rest left, and how long the "rest is over" message stays.
+  int _restLeft = 0;
+  int _overFor = 0;
+  Timer? _restTimer;
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +82,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
 
   @override
   void dispose() {
+    _restTimer?.cancel();
     for (final sets in _entries) {
       for (final entry in sets) {
         entry.dispose();
@@ -94,6 +103,61 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
     }
     FocusScope.of(context).unfocus();
     setState(() => entry.done = !entry.done);
+    if (entry.done) {
+      _startRestAfter(entry);
+    } else {
+      _stopRest();
+    }
+  }
+
+  /// Rest between sets. Cardio has no sets, and nothing follows the last one.
+  void _startRestAfter(_SetEntry entry) {
+    for (final (i, sets) in _entries.indexed) {
+      if (!sets.contains(entry)) continue;
+      final exercise = widget.day.exercises[i];
+      final allDone = _entries.every((s) => s.every((e) => e.done));
+      if (exercise.isCardio || allDone) return;
+      _startRest(exercise.restSeconds);
+      return;
+    }
+  }
+
+  void _startRest(int seconds) {
+    _restTimer?.cancel();
+    setState(() {
+      _restLeft = seconds;
+      _overFor = 0;
+    });
+    _restTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) return;
+      setState(() {
+        if (_restLeft > 0) {
+          _restLeft--;
+          if (_restLeft == 0) {
+            _overFor = 4;
+            HapticFeedback.heavyImpact();
+            SystemSound.play(SystemSoundType.alert);
+          }
+        } else if (_overFor > 0) {
+          _overFor--;
+        }
+        if (_restLeft == 0 && _overFor == 0) timer.cancel();
+      });
+    });
+  }
+
+  void _stopRest() {
+    _restTimer?.cancel();
+    setState(() {
+      _restLeft = 0;
+      _overFor = 0;
+    });
+  }
+
+  void _adjustRest(int seconds) {
+    // Adding time after the bell starts a fresh rest.
+    if (_restLeft == 0) return _startRest(seconds.clamp(5, 600));
+    setState(() => _restLeft = (_restLeft + seconds).clamp(1, 600));
   }
 
   Future<void> _finish() async {
@@ -227,6 +291,12 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
                       ],
                     ),
                   ),
+                  if (_restLeft > 0 || _overFor > 0)
+                    _RestBar(
+                      secondsLeft: _restLeft,
+                      onAdjust: _adjustRest,
+                      onSkip: _stopRest,
+                    ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                     child: ElevatedButton(
@@ -255,6 +325,78 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The countdown shown between sets.
+class _RestBar extends StatelessWidget {
+  final int secondsLeft;
+  final ValueChanged<int> onAdjust;
+  final VoidCallback onSkip;
+
+  const _RestBar({
+    required this.secondsLeft,
+    required this.onAdjust,
+    required this.onSkip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final over = secondsLeft == 0;
+    final time =
+        '${secondsLeft ~/ 60}:${(secondsLeft % 60).toString().padLeft(2, '0')}';
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: over ? AppColors.accent : AppColors.border),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 4,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.timer_outlined,
+                  size: 20, color: AppColors.accent),
+              const SizedBox(width: 8),
+              Text(
+                over ? 'Rest over. Next set!' : 'REST  $time',
+                style: TextStyle(
+                  fontFamily: over ? null : 'BebasNeue',
+                  color: over ? AppColors.accent : AppColors.text,
+                  fontSize: over ? 15 : 24,
+                  fontWeight: over ? FontWeight.w500 : FontWeight.normal,
+                  letterSpacing: over ? 0 : 1.2,
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: () => onAdjust(-15),
+                child: const Text('-15s'),
+              ),
+              TextButton(
+                onPressed: () => onAdjust(15),
+                child: const Text('+15s'),
+              ),
+              TextButton(
+                onPressed: onSkip,
+                style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+                child: Text(over ? 'Dismiss' : 'Skip'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
