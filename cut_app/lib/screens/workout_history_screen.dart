@@ -171,6 +171,8 @@ class _SessionCard extends StatelessWidget {
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
           tilePadding: EdgeInsets.zero,
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          expandedAlignment: Alignment.centerLeft,
           childrenPadding: EdgeInsets.zero,
           iconColor: AppColors.muted,
           collapsedIconColor: AppColors.muted,
