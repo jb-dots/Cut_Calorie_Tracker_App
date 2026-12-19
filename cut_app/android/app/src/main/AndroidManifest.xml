@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Sign-in, cloud backup and food lookup all need the network. Only the
+         debug and profile builds had this, so a release APK was offline. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="cut"
         android:name="${applicationName}"
