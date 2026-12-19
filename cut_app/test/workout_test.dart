@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cut/services/exercise_library.dart';
 import 'package:cut/services/routine_generator.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers.dart';
@@ -701,6 +702,55 @@ void main() {
     expect(
         tester.widget<TextField>(find.byType(TextField).at(0)).controller!.text,
         '40');
+  });
+
+  testWidgets('Logging a workout fits a small phone with large text',
+      (tester) async {
+    // The default test font is far wider than real text, so load the real one.
+    await tester.runAsync(() async {
+      for (final (family, files) in [
+        ('DMSans', ['DMSans-Regular.ttf', 'DMSans-Medium.ttf']),
+        ('BebasNeue', ['BebasNeue-Regular.ttf']),
+      ]) {
+        final loader = FontLoader(family);
+        for (final f in files) {
+          loader.addFont(Future.value(
+              ByteData.sublistView(File('assets/fonts/$f').readAsBytesSync())));
+        }
+        await loader.load();
+      }
+    });
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+
+    SharedPreferences.setMockInitialValues({'cutOnboardingDone': true});
+    final prefs = await SharedPreferences.getInstance();
+    await StorageService(prefs).saveRoutine(generateRoutine(survey()));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        foodCatalogProvider.overrideWithValue(catalog),
+      ],
+      child: const CutApp(),
+    ));
+    await tester.tap(find.text('Workout'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('START WORKOUT').first);
+    await tester.pump();
+    await tester.tap(find.text('START WORKOUT').first);
+    await tester.pumpAndSettle();
+
+    // A second set puts "Remove last" next to "Add set"; a layout that
+    // cannot fit both would throw an overflow here.
+    await tester.ensureVisible(find.text('Add set').first);
+    await tester.pump();
+    await tester.tap(find.text('Add set').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Remove last'), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Leaving a workout with ticked sets asks first', (tester) async {

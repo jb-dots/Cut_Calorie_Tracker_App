@@ -146,6 +146,12 @@ class _SessionCard extends StatelessWidget {
       final minutes = e.sets.fold(0, (m, s) => m + s.reps);
       return '$minutes min';
     }
+    final weights = e.sets.map((s) => s.weightKg).toSet();
+    // The same weight every set reads best as "20 kg × 10, 9, 8".
+    if (weights.length == 1 && weights.first > 0) {
+      return '${formatAmount(weights.first)} kg × '
+          '${e.sets.map((s) => s.reps).join(', ')}';
+    }
     return e.sets
         .map((s) => s.weightKg > 0
             ? '${formatAmount(s.weightKg)} kg × ${s.reps}'
@@ -185,29 +191,21 @@ class _SessionCard extends StatelessWidget {
             for (final e in session.exercises)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      flex: 5,
-                      child: Text(
-                        e.name,
-                        style: const TextStyle(
-                          color: AppColors.text,
-                          fontSize: 13,
-                        ),
+                    Text(
+                      e.name,
+                      style: const TextStyle(
+                        color: AppColors.text,
+                        fontSize: 13,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 6,
-                      child: Text(
-                        _setText(e),
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 13,
-                        ),
+                    Text(
+                      _setText(e),
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 13,
                       ),
                     ),
                   ],

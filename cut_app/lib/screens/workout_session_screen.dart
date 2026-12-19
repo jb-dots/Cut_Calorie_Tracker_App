@@ -368,7 +368,7 @@ class _ExerciseLog extends StatelessWidget {
               ),
             ),
           if (!cardio)
-            Row(
+            Wrap(
               children: [
                 TextButton.icon(
                   onPressed: onAddSet,
