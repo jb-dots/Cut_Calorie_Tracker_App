@@ -62,6 +62,24 @@ class StorageService {
   Future<void> saveWaterMlForDate(String day, int waterMl) =>
       _updateDay(day, 'waterMl', max(0, waterMl));
 
+  /// Body weight is kept with the day it was weighed, so it is backed up and
+  /// merged like the rest of the day.
+  double? loadWeightKgForDate(String day) =>
+      _normalizeDay(_loadHistory()[day])['weightKg'] as double?;
+
+  /// Day key -> kg, for every day with a weigh-in.
+  Map<String, double> loadWeights() {
+    final weights = <String, double>{};
+    for (final MapEntry(key: day, value: raw) in _loadHistory().entries) {
+      final kg = _normalizeDay(raw)['weightKg'];
+      if (kg is double) weights[day] = kg;
+    }
+    return weights;
+  }
+
+  Future<void> saveWeightKgForDate(String day, double kg) =>
+      _updateDay(day, 'weightKg', kg);
+
   Future<void> _updateDay(String day, String field, Object value) async {
     final history = _loadHistory();
     final unsynced = unsyncedDays()..add(day);
@@ -105,9 +123,11 @@ class StorageService {
   static Map<String, dynamic> _normalizeDay(dynamic raw) {
     final food = raw is Map ? raw['food'] : null;
     final water = raw is Map ? raw['waterMl'] : null;
+    final weight = raw is Map ? raw['weightKg'] : null;
     return {
       'food': food is List ? food : <dynamic>[],
       'waterMl': water is num ? water.toInt() : 0,
+      if (weight is num) 'weightKg': weight.toDouble(),
     };
   }
 
@@ -175,7 +195,9 @@ class StorageService {
       _loadFoods().isNotEmpty ||
       _loadHistory().values.any((day) {
         final d = _normalizeDay(day);
-        return (d['food'] as List).isNotEmpty || (d['waterMl'] as int) > 0;
+        return (d['food'] as List).isNotEmpty ||
+            (d['waterMl'] as int) > 0 ||
+            d.containsKey('weightKg');
       });
 
   WorkoutRoutine? loadRoutine() {
@@ -509,6 +531,7 @@ class StorageService {
     final remoteIds = {
       for (final entry in remoteFood.whereType<Map>()) entry['id'],
     };
+    final weight = a['weightKg'] ?? b['weightKg'];
     return {
       'food': [
         ...remoteFood,
@@ -517,6 +540,7 @@ class StorageService {
             .where((entry) => !remoteIds.contains(entry['id'])),
       ],
       'waterMl': max(a['waterMl'] as int, b['waterMl'] as int),
+      if (weight != null) 'weightKg': weight,
     };
   }
 }

@@ -11,6 +11,7 @@ import '../services/cloud_sync_service.dart';
 import '../services/storage_service.dart';
 import 'calorie_provider.dart';
 import 'food_provider.dart';
+import 'progress_provider.dart';
 import 'workout_provider.dart';
 
 const _cloudTimeout = Duration(seconds: 15);
@@ -205,6 +206,7 @@ void _reloadLocalData(Ref ref) {
   ref.invalidate(userProfileProvider);
   ref.invalidate(foodLogProvider);
   ref.invalidate(waterIntakeProvider);
+  ref.invalidate(weighInsProvider);
   ref.invalidate(userFoodsProvider);
   ref.invalidate(routineProvider);
   ref.invalidate(sessionsProvider);

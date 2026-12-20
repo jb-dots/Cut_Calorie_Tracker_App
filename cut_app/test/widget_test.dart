@@ -5,6 +5,7 @@ import 'package:cut/providers/food_provider.dart';
 import 'package:cut/screens/main_nav_screen.dart';
 import 'package:cut/screens/onboarding_screen.dart';
 import 'package:cut/services/storage_service.dart';
+import 'package:cut/widgets/food_log_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,7 +76,11 @@ void main() {
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
     expect(find.text('2 × 1 cup (320 g)'), findsOneWidget);
-    expect(find.text('416'), findsOneWidget);
+    // The weekly card shows the same number as an average, so look in the log.
+    expect(
+      find.descendant(of: find.byType(FoodLogItem), matching: find.text('416')),
+      findsOneWidget,
+    );
 
     await tapButton(tester, 'White rice (cooked)');
     await tester.enterText(find.byType(TextField), '1');

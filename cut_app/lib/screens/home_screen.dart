@@ -15,6 +15,7 @@ import '../widgets/cut_logo.dart';
 import '../widgets/food_amount_sheet.dart';
 import '../widgets/food_log_item.dart';
 import '../widgets/section_card.dart';
+import '../widgets/weekly_progress_card.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   /// Opens the Add tab.
@@ -186,6 +187,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ],
             const SizedBox(height: 12),
             _WaterCard(waterMl: water, canEdit: isToday),
+            if (isToday) ...[
+              const SizedBox(height: 12),
+              const WeeklyProgressCard(),
+            ],
             const SizedBox(height: 20),
             Text(
               isToday ? "TODAY'S LOG" : 'LOG',
