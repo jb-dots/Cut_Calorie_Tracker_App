@@ -165,6 +165,19 @@ class StorageService {
 
   bool get hasRoutine => _prefs.containsKey(_keyRoutine);
 
+  /// A routine or finished workouts, which would be uploaded to an account.
+  bool get hasWorkoutData => hasRoutine || _loadSessionMap().isNotEmpty;
+
+  /// Anything the user logged: food, water, own foods or workouts. The profile
+  /// alone does not count, since new users fill that in before signing in.
+  bool get hasLoggedData =>
+      hasWorkoutData ||
+      _loadFoods().isNotEmpty ||
+      _loadHistory().values.any((day) {
+        final d = _normalizeDay(day);
+        return (d['food'] as List).isNotEmpty || (d['waterMl'] as int) > 0;
+      });
+
   WorkoutRoutine? loadRoutine() {
     final raw = _prefs.getString(_keyRoutine);
     if (raw == null || raw.isEmpty) return null;

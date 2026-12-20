@@ -5,6 +5,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../providers/account_provider.dart';
 import '../theme/app_colors.dart';
 import 'auth_form.dart' show authErrorMessage;
+import 'guest_data_dialog.dart';
 
 /// What the user chose in the sign-in prompt.
 enum SignInChoice {
@@ -53,7 +54,9 @@ class _SignInPromptState extends ConsumerState<_SignInPrompt> {
       _error = null;
     });
     try {
-      await ref.read(accountProvider.notifier).signInWithGoogle();
+      await ref.read(accountProvider.notifier).signInWithGoogle(
+            onGuestDataConflict: () => askGuestDataChoice(context),
+          );
       // Closing the Google account picker does nothing, so check.
       if (ref.read(accountProvider) != null) {
         navigator.pop(SignInChoice.signedIn);

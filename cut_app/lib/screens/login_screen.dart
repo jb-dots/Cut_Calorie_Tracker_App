@@ -5,6 +5,7 @@ import '../providers/account_provider.dart';
 import '../providers/calorie_provider.dart';
 import '../theme/app_colors.dart';
 import '../widgets/auth_form.dart';
+import '../widgets/guest_data_dialog.dart';
 import '../widgets/reset_password_dialog.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -68,6 +69,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             _email.text.trim(),
             _password.text,
             register: false,
+            onGuestDataConflict: () => askGuestDataChoice(context),
           ),
       switchQuestion: 'New to Cut?',
       switchLabel: 'Create an account',

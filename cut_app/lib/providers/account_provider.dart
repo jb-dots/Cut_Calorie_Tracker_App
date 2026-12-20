@@ -24,6 +24,21 @@ const _pickerTimeout = Duration(minutes: 2);
 
 final firebaseReadyProvider = Provider<bool>((ref) => false);
 
+/// What to do with data logged as a guest when the account already has data.
+enum GuestDataChoice {
+  /// Delete the guest data and keep only the account's.
+  useAccount,
+
+  /// Combine the two.
+  combine,
+}
+
+/// Asks the user; null means they cancelled.
+typedef GuestDataPrompt = Future<GuestDataChoice?> Function();
+
+/// The user backed out of signing in when asked about their guest data.
+class SignInCancelled implements Exception {}
+
 final firebaseAuthProvider = Provider<FirebaseAuth?>((ref) {
   if (!ref.watch(firebaseReadyProvider)) return null;
   return FirebaseAuth.instance;
@@ -224,6 +239,7 @@ class AccountNotifier extends Notifier<String?> {
     String email,
     String password, {
     required bool register,
+    GuestDataPrompt? onGuestDataConflict,
   }) async {
     final auth = ref.read(firebaseAuthProvider)!;
     final credential = await (register
@@ -231,7 +247,12 @@ class AccountNotifier extends Notifier<String?> {
                 email: email, password: password)
             : auth.signInWithEmailAndPassword(email: email, password: password))
         .timeout(_signInTimeout);
-    await _connectOrSignOut(auth, credential, isNew: register);
+    await _connectOrSignOut(
+      auth,
+      credential,
+      isNew: register,
+      onGuestDataConflict: onGuestDataConflict,
+    );
   }
 
   /// Succeeds even if [email] has no account, so that nobody can use this to
@@ -247,7 +268,7 @@ class AccountNotifier extends Notifier<String?> {
   }
 
   /// Does nothing if the user closes the Google account picker.
-  Future<void> signInWithGoogle() async {
+  Future<void> signInWithGoogle({GuestDataPrompt? onGuestDataConflict}) async {
     final auth = ref.read(firebaseAuthProvider)!;
     final UserCredential credential;
     try {
@@ -268,6 +289,7 @@ class AccountNotifier extends Notifier<String?> {
       auth,
       credential,
       isNew: credential.additionalUserInfo?.isNewUser ?? false,
+      onGuestDataConflict: onGuestDataConflict,
     );
   }
 
@@ -298,9 +320,22 @@ class AccountNotifier extends Notifier<String?> {
     FirebaseAuth auth,
     UserCredential credential, {
     required bool isNew,
+    GuestDataPrompt? onGuestDataConflict,
   }) async {
     try {
-      await connect(credential.user!.uid, isNew: isNew);
+      await connect(
+        credential.user!.uid,
+        isNew: isNew,
+        onGuestDataConflict: onGuestDataConflict,
+      );
+    } on SignInCancelled {
+      // Nothing was changed on the device; just leave the account again.
+      await auth.signOut();
+      if (!kIsWeb) {
+        try {
+          await GoogleSignIn().signOut();
+        } catch (_) {}
+      }
     } catch (e, stack) {
       // The user only sees a general message; the cause goes to the console.
       debugPrint('Account load failed: $e\n$stack');
@@ -314,7 +349,15 @@ class AccountNotifier extends Notifier<String?> {
   ///
   /// A new account ([isNew]) has nothing to download, so registering does not
   /// depend on the database being reachable.
-  Future<void> connect(String userId, {bool isNew = false}) async {
+  ///
+  /// If the account already has data and the device holds data logged as a
+  /// guest, [onGuestDataConflict] decides which one is kept. Without it the
+  /// two are combined.
+  Future<void> connect(
+    String userId, {
+    bool isNew = false,
+    GuestDataPrompt? onGuestDataConflict,
+  }) async {
     final storage = ref.read(storageServiceProvider);
     final data = isNew
         ? null
@@ -324,7 +367,27 @@ class AccountNotifier extends Notifier<String?> {
             .timeout(_cloudTimeout);
 
     final previous = storage.owner;
-    if (previous != null && previous != userId) await storage.clearUserData();
+    var clear = previous != null && previous != userId;
+
+    // The account's workouts could not be read, so we cannot tell what is in
+    // them. Uploading this device's workouts now could overwrite them.
+    if (data != null &&
+        data.workouts == null &&
+        previous != userId &&
+        storage.hasWorkoutData) {
+      throw Exception('The account workouts could not be read');
+    }
+
+    if (previous == null &&
+        data != null &&
+        data.hasContent &&
+        storage.hasLoggedData &&
+        onGuestDataConflict != null) {
+      final choice = await onGuestDataConflict();
+      if (choice == null) throw SignInCancelled();
+      clear = choice == GuestDataChoice.useAccount;
+    }
+    if (clear) await storage.clearUserData();
     await storage.mergeCloud(
       data ?? const CloudData(),
       adopting: previous != userId,

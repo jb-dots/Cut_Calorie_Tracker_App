@@ -63,6 +63,7 @@ class FakeAccount extends AccountNotifier {
     String email,
     String password, {
     required bool register,
+    GuestDataPrompt? onGuestDataConflict,
   }) async {
     calls.add((email, password, register));
     if (error case final error?) throw error;
@@ -71,7 +72,7 @@ class FakeAccount extends AccountNotifier {
   }
 
   @override
-  Future<void> signInWithGoogle() async {
+  Future<void> signInWithGoogle({GuestDataPrompt? onGuestDataConflict}) async {
     calls.add(('google', '', false));
     if (error case final error?) throw error;
     users.add(FakeUser());
@@ -195,8 +196,7 @@ void main() {
     expect(find.byType(MainNavScreen), findsOneWidget);
   });
 
-  testWidgets('Forgot password sends a link, and shows errors',
-      (tester) async {
+  testWidgets('Forgot password sends a link, and shows errors', (tester) async {
     await openApp(tester, onboarded: true);
     await fill(tester, ['ana@example.com']);
     await tap(tester, 'Forgot password?');

@@ -106,6 +106,31 @@ void main() {
       expect(c.read(storageServiceProvider).hasUnsyncedChanges, isFalse);
     });
 
+    test('guest workouts never overwrite an account that cannot be read',
+        () async {
+      final first = await signedIn('ana');
+      await first.read(routineProvider.notifier).createFrom(survey);
+      await first.read(syncProvider.notifier).push();
+      final original = cloud.routines['ana'];
+
+      cloud.workoutsDenied = true;
+      final phone = await device();
+      await phone.read(routineProvider.notifier).createFrom(const WorkoutSurvey(
+            goal: TrainingGoal.strength,
+            experience: Experience.beginner,
+            setting: Setting.gym,
+            daysPerWeek: 2,
+            minutes: 45,
+          ));
+      await expectLater(
+          phone.read(accountProvider.notifier).connect('ana'), throwsException);
+      cloud.workoutsDenied = false;
+      await phone.read(syncProvider.notifier).push();
+
+      expect(phone.read(accountProvider), isNull);
+      expect(cloud.routines['ana'], original);
+    });
+
     test('guests keep their workouts on the device', () async {
       final c = await device();
       await c.read(routineProvider.notifier).createFrom(survey);
@@ -380,6 +405,77 @@ void main() {
           c.read(accountProvider.notifier).connect('ana'), throwsException);
       expect(c.read(accountProvider), isNull);
       expect(logIds(c), [1]);
+    });
+
+    group('a guest signing in to an account that already has data', () {
+      Future<ProviderContainer> guestWithFood() async {
+        final first = await device();
+        await addFood(first, 1);
+        await connect(first, 'ana');
+        final phone = await device();
+        await addFood(phone, 2);
+        return phone;
+      }
+
+      test('can add the guest data to the account', () async {
+        final phone = await guestWithFood();
+        await phone.read(accountProvider.notifier).connect('ana',
+            onGuestDataConflict: () async => GuestDataChoice.combine);
+        await phone.read(syncProvider.notifier).push();
+        expect(logIds(phone), [1, 2]);
+        expect(cloud.days['ana']!['2026-3-9']!['food'], hasLength(2));
+      });
+
+      test('can use the account only, which removes the guest data', () async {
+        final phone = await guestWithFood();
+        await phone.read(accountProvider.notifier).connect('ana',
+            onGuestDataConflict: () async => GuestDataChoice.useAccount);
+        await phone.read(syncProvider.notifier).push();
+        expect(logIds(phone), [1]);
+        expect(cloud.days['ana']!['2026-3-9']!['food'], hasLength(1));
+      });
+
+      test('cancelling changes nothing', () async {
+        final phone = await guestWithFood();
+        await expectLater(
+          phone
+              .read(accountProvider.notifier)
+              .connect('ana', onGuestDataConflict: () async => null),
+          throwsA(isA<SignInCancelled>()),
+        );
+        expect(phone.read(accountProvider), isNull);
+        expect(logIds(phone), [2]);
+        expect(cloud.days['ana']!['2026-3-9']!['food'], hasLength(1));
+      });
+
+      test('is not asked when there is nothing to lose', () async {
+        final first = await device();
+        await addFood(first, 1);
+        await connect(first, 'ana');
+
+        // Only a profile, as after the setup questions.
+        final phone = await device();
+        await phone.read(userProfileProvider.notifier).updateProfile(person());
+        var asked = false;
+        await phone.read(accountProvider.notifier).connect('ana',
+            onGuestDataConflict: () async {
+          asked = true;
+          return GuestDataChoice.combine;
+        });
+        expect(asked, isFalse);
+        expect(logIds(phone), [1]);
+
+        // And a new account has nothing to ask about.
+        final other = await device();
+        await addFood(other, 2);
+        await other.read(accountProvider.notifier).connect('new', isNew: true,
+            onGuestDataConflict: () async {
+          asked = true;
+          return null;
+        });
+        expect(asked, isFalse);
+        expect(logIds(other), [2]);
+      });
     });
   });
 

@@ -9,6 +9,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../providers/account_provider.dart';
 import '../theme/app_colors.dart';
 import 'cut_logo.dart';
+import 'guest_data_dialog.dart';
 import 'labeled_field.dart';
 
 /// The layout shared by the sign-in and registration pages. Also runs the
@@ -127,8 +128,12 @@ class _AuthFormState extends ConsumerState<AuthForm> {
                       const _OrDivider(),
                       const SizedBox(height: 16),
                       OutlinedButton.icon(
-                        onPressed:
-                            _busy ? null : () => _run(account.signInWithGoogle),
+                        onPressed: _busy
+                            ? null
+                            : () => _run(() => account.signInWithGoogle(
+                                  onGuestDataConflict: () =>
+                                      askGuestDataChoice(context),
+                                )),
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(color: AppColors.border),
                           foregroundColor: AppColors.text,

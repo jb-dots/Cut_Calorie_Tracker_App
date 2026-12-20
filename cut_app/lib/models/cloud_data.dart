@@ -46,4 +46,12 @@ class CloudData {
     this.legacyLog = const [],
     this.workouts,
   });
+
+  /// Whether the account holds anything at all.
+  bool get hasContent =>
+      profile != null ||
+      days.isNotEmpty ||
+      foods.isNotEmpty ||
+      legacyLog.isNotEmpty ||
+      !(workouts?.isEmpty ?? true);
 }
