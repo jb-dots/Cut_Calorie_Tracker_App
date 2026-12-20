@@ -15,6 +15,13 @@ import 'workout_provider.dart';
 
 const _cloudTimeout = Duration(seconds: 15);
 
+/// How long a sign-in step may take once the user has picked an account, so
+/// that a weak connection ends in a message and not an endless spinner.
+const _signInTimeout = Duration(seconds: 20);
+
+/// The Google account picker waits for the user, so it gets longer.
+const _pickerTimeout = Duration(minutes: 2);
+
 final firebaseReadyProvider = Provider<bool>((ref) => false);
 
 final firebaseAuthProvider = Provider<FirebaseAuth?>((ref) {
@@ -98,11 +105,11 @@ class SyncNotifier extends Notifier<SyncStatus> {
     state = SyncStatus.syncing;
     // Food and workouts are uploaded on their own, so that trouble with one
     // never keeps the other from being backed up.
-    final results = [
-      if (storage.hasUnsyncedMain) await _pushMain(cloud, userId, storage),
-      if (storage.hasUnsyncedWorkouts)
-        await _pushWorkouts(cloud, userId, storage),
-    ];
+    // They run side by side, so a slow connection waits once, not twice.
+    final results = await Future.wait([
+      if (storage.hasUnsyncedMain) _pushMain(cloud, userId, storage),
+      if (storage.hasUnsyncedWorkouts) _pushWorkouts(cloud, userId, storage),
+    ]);
     final ok = results.every((done) => done);
     state = ok ? SyncStatus.synced : SyncStatus.failed;
     return ok;
@@ -127,7 +134,8 @@ class SyncNotifier extends Notifier<SyncStatus> {
         await storage.markSynced(days: days, foods: foods, profile: profile);
       }
       return true;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Could not back up food and profile: $e');
       return false;
     }
   }
@@ -218,11 +226,11 @@ class AccountNotifier extends Notifier<String?> {
     required bool register,
   }) async {
     final auth = ref.read(firebaseAuthProvider)!;
-    final credential = register
-        ? await auth.createUserWithEmailAndPassword(
-            email: email, password: password)
-        : await auth.signInWithEmailAndPassword(
-            email: email, password: password);
+    final credential = await (register
+            ? auth.createUserWithEmailAndPassword(
+                email: email, password: password)
+            : auth.signInWithEmailAndPassword(email: email, password: password))
+        .timeout(_signInTimeout);
     await _connectOrSignOut(auth, credential, isNew: register);
   }
 
@@ -264,16 +272,26 @@ class AccountNotifier extends Notifier<String?> {
   }
 
   Future<UserCredential> _signInWithGoogleApp(FirebaseAuth auth) async {
-    final account = await GoogleSignIn().signIn();
+    final google = GoogleSignIn();
+    try {
+      // Forget the last account, so that the chooser always opens and lets the
+      // user pick another one. Without this Google may reuse the old account.
+      await google.signOut().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Nothing to forget, or not available; the chooser still opens.
+    }
+    final account = await google.signIn().timeout(_pickerTimeout);
     if (account == null) throw _GoogleSignInClosed();
 
-    final tokens = await account.authentication;
-    return auth.signInWithCredential(
-      GoogleAuthProvider.credential(
-        accessToken: tokens.accessToken,
-        idToken: tokens.idToken,
-      ),
-    );
+    final tokens = await account.authentication.timeout(_signInTimeout);
+    return auth
+        .signInWithCredential(
+          GoogleAuthProvider.credential(
+            accessToken: tokens.accessToken,
+            idToken: tokens.idToken,
+          ),
+        )
+        .timeout(_signInTimeout);
   }
 
   Future<void> _connectOrSignOut(

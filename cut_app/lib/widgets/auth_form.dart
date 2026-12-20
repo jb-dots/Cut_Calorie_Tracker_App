@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -323,6 +325,8 @@ String authErrorMessage(
   String fallback = 'Sign-in failed. Try again.',
 }) {
   switch (error) {
+    case TimeoutException():
+      return 'This is taking too long. Check your internet and try again.';
     case AccountLoadException():
       return 'Could not load your account data. Check your internet and try again.';
     case FirebaseAuthException(:final code, :final message):

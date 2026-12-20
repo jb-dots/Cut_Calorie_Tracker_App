@@ -25,9 +25,11 @@ class CloudSyncService {
   /// Workouts are read separately and never make this fail: if they cannot be
   /// read, the food log and profile still load.
   Future<CloudData?> fetch(String userId) async {
+    // Both documents are requested at once. The workouts read never throws.
+    final workoutsRequest = _fetchWorkouts(userId);
     final snapshot =
         await _doc(userId).get(const GetOptions(source: Source.server));
-    final workouts = await _fetchWorkouts(userId);
+    final workouts = await workoutsRequest;
     final data = snapshot.data();
     if (data == null && (workouts == null || workouts.isEmpty)) return null;
     return parse(data ?? const {}, workouts: workouts);

@@ -70,7 +70,7 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
     final backedUp = await ref
         .read(syncProvider.notifier)
         .push()
-        .timeout(const Duration(seconds: 6), onTimeout: () => false);
+        .timeout(const Duration(seconds: 20), onTimeout: () => false);
     if (!mounted) return;
 
     if (!backedUp && !await _confirmLosingChanges()) {
@@ -125,7 +125,9 @@ class _AccountCardState extends ConsumerState<_AccountCard> {
     final syncStatus = ref.watch(syncProvider);
 
     final String details;
-    if (!firebaseReady) {
+    if (_busy) {
+      details = 'Backing up before you sign out...';
+    } else if (!firebaseReady) {
       details = 'Cloud backup is unavailable';
     } else if (user == null) {
       details = 'Guest: your data stays on this device';
