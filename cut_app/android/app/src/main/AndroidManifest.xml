@@ -3,7 +3,7 @@
          debug and profile builds had this, so a release APK was offline. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="cut"
+        android:label="Cut"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
