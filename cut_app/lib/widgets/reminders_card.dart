@@ -119,6 +119,23 @@ class RemindersCard extends ConsumerWidget {
                 ),
               ],
             ),
+          const Divider(color: AppColors.border),
+          TextButton.icon(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final sent = await reminders.sendTest();
+              if (sent) return;
+              messenger
+                ..hideCurrentSnackBar()
+                ..showSnackBar(const SnackBar(
+                  content: Text('Notifications are off for Cut. Allow them in '
+                      'your phone settings.'),
+                ));
+            },
+            style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+            icon: const Icon(Icons.notifications_none, size: 18),
+            label: const Text('Send a test notification'),
+          ),
         ],
       ),
     );

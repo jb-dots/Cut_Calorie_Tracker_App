@@ -36,6 +36,11 @@ class FakeNotifications implements AppNotifications {
   @override
   Future<void> cancelRestOver() async => restCancels++;
 
+  var tests = 0;
+
+  @override
+  Future<void> showTest() async => tests++;
+
   @override
   Future<void> setMealReminder(TimeOfDay? at) async => meal = at;
 
@@ -188,6 +193,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(notifications.weighInDay, DateTime.monday);
       expect(find.text('Monday'), findsOneWidget);
+
+      // The test notification is sent on request, and only if allowed.
+      await tester.tap(find.text('Send a test notification'));
+      await tester.pumpAndSettle();
+      expect(notifications.tests, 1);
+      notifications.allowed = false;
+      await tester.tap(find.text('Send a test notification'));
+      await tester.pumpAndSettle();
+      expect(notifications.tests, 1);
+      expect(
+          find.textContaining('Notifications are off for Cut'), findsOneWidget);
     });
   });
 

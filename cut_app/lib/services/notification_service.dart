@@ -18,6 +18,9 @@ abstract class AppNotifications {
 
   Future<void> cancelRestOver();
 
+  /// Shows a notification right now, to check that they get through.
+  Future<void> showTest();
+
   /// A daily reminder at [at] to log meals, or none if null.
   Future<void> setMealReminder(TimeOfDay? at);
 
@@ -39,6 +42,9 @@ class NoopNotifications implements AppNotifications {
   Future<void> cancelRestOver() async {}
 
   @override
+  Future<void> showTest() async {}
+
+  @override
   Future<void> setMealReminder(TimeOfDay? at) async {}
 
   @override
@@ -49,6 +55,7 @@ class LocalNotifications implements AppNotifications {
   static const _restId = 1;
   static const _mealId = 2;
   static const _weighInId = 3;
+  static const _testId = 4;
 
   static const _restChannel = AndroidNotificationDetails(
     'rest_timer',
@@ -122,6 +129,15 @@ class LocalNotifications implements AppNotifications {
 
   @override
   Future<void> cancelRestOver() => _plugin.cancel(id: _restId);
+
+  @override
+  Future<void> showTest() => _plugin.show(
+        id: _testId,
+        title: 'Notifications are working',
+        body: 'Rest timer alerts and reminders will show up like this.',
+        notificationDetails:
+            const NotificationDetails(android: _reminderChannel),
+      );
 
   @override
   Future<void> setMealReminder(TimeOfDay? at) async {

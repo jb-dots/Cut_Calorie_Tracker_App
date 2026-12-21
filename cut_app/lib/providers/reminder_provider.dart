@@ -85,6 +85,14 @@ class ReminderNotifier extends Notifier<ReminderSettings> {
     );
   }
 
+  /// Shows a notification now. Returns false if the user did not allow them.
+  Future<bool> sendTest() async {
+    final notifications = ref.read(notificationsProvider);
+    if (!await notifications.requestPermission()) return false;
+    await notifications.showTest();
+    return true;
+  }
+
   /// Returns false if the user did not allow notifications, in which case the
   /// reminder stays off.
   Future<bool> setMeals(bool on) async {
