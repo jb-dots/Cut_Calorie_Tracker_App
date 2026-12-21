@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/food.dart';
 import '../models/food_entry.dart';
@@ -15,6 +16,7 @@ import '../widgets/food_amount_sheet.dart';
 import '../widgets/labeled_field.dart';
 import 'barcode_scanner_screen.dart';
 import 'custom_food_screen.dart';
+import 'meal_photo_screen.dart';
 
 class AddFoodScreen extends ConsumerStatefulWidget {
   const AddFoodScreen({super.key});
@@ -64,6 +66,35 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   Future<void> _editFood(Food food) => Navigator.of(context).push<Food>(
       MaterialPageRoute(builder: (_) => CustomFoodScreen(food: food)));
 
+  Future<void> _scanMeal() async {
+    FocusScope.of(context).unfocus();
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => MealPhotoScreen(source: source)),
+    );
+  }
+
   Future<void> _scanBarcode() async {
     final code = (await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const BarcodeScannerScreen()),
@@ -84,7 +115,8 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
       product = await BarcodeLookupService.lookup(code);
     } catch (_) {
       if (mounted) {
-        _showMessage('Barcode lookup failed. Check your internet and try again.');
+        _showMessage(
+            'Barcode lookup failed. Check your internet and try again.');
       }
       return;
     } finally {
@@ -138,8 +170,8 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                         ? null
                         : IconButton(
                             tooltip: 'Clear search',
-                            icon: const Icon(Icons.close,
-                                color: AppColors.muted),
+                            icon:
+                                const Icon(Icons.close, color: AppColors.muted),
                             onPressed: () {
                               _searchController.clear();
                               setState(() => _query = '');
@@ -167,9 +199,27 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                         )
                       : const FaIcon(FontAwesomeIcons.barcode, size: 20),
                   label: Text(
-                    _isBarcodeLoading ? 'Looking up product...' : 'Scan barcode',
+                    _isBarcodeLoading
+                        ? 'Looking up product...'
+                        : 'Scan barcode',
                     style: const TextStyle(fontSize: 15),
                   ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _scanMeal,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: AppColors.card,
+                    foregroundColor: AppColors.accent,
+                    side: const BorderSide(color: AppColors.accent),
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.photo_camera_outlined, size: 20),
+                  label: const Text('Scan a meal photo',
+                      style: TextStyle(fontSize: 15)),
                 ),
               ],
             ),
@@ -177,8 +227,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
           Expanded(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              keyboardDismissBehavior:
-                  ScrollViewKeyboardDismissBehavior.onDrag,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: _query.isEmpty ? _suggestions() : _results(),
             ),
           ),
@@ -260,8 +309,10 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
     final (String amount, double grams) = previous != null
         ? (previous.amountLabel, previous.gramsEaten)
         : serving != null
-            ? ('${serving.label} (${formatAmount(serving.grams)} g)',
-                serving.grams)
+            ? (
+                '${serving.label} (${formatAmount(serving.grams)} g)',
+                serving.grams
+              )
             : ('100 g', 100);
 
     return Container(
