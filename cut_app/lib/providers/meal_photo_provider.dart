@@ -5,8 +5,12 @@ import 'package:image_picker/image_picker.dart';
 
 import '../services/meal_photo_service.dart';
 
-final mealPhotoServiceProvider =
-    Provider<MealPhotoService>((ref) => const GeminiMealPhotoService());
+/// Uses the Gemini key from the build when there is one, and Firebase AI
+/// Logic otherwise.
+final mealPhotoServiceProvider = Provider<MealPhotoService>((ref) =>
+    GeminiKeyMealPhotoService.apiKey.isEmpty
+        ? const GeminiMealPhotoService()
+        : GeminiKeyMealPhotoService());
 
 typedef PickedPhoto = ({Uint8List bytes, String mimeType});
 

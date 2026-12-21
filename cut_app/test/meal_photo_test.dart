@@ -9,6 +9,9 @@ import 'package:cut/services/meal_photo_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers.dart';
@@ -61,6 +64,71 @@ void main() {
     test('silly weights are held to a sane range', () {
       final f = DetectedFood.fromJson({'name': 'x', 'grams': 999999});
       expect(f.grams, 2000);
+    });
+  });
+
+  group('asking Gemini with a key', () {
+    String answer(String json) => jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': json}
+                ]
+              }
+            }
+          ]
+        });
+
+    test('sends the photo and reads the foods', () async {
+      late http.Request sent;
+      final service = GeminiKeyMealPhotoService(
+        key: 'k',
+        client: MockClient((request) async {
+          sent = request;
+          return http.Response(
+              answer('{"is_food": true, "items": [{"name": "Fried egg", '
+                  '"grams": 46}]}'),
+              200);
+        }),
+      );
+      final result = await service.identify(_png, 'image/png');
+      expect(result.foods.single.name, 'Fried egg');
+      expect(sent.headers['x-goog-api-key'], 'k');
+      expect(sent.url.path, contains('gemini-3.5-flash-lite'));
+      expect(sent.body, contains('inline_data'));
+    });
+
+    test('tries the next model when the free tier is not available', () async {
+      final models = <String>[];
+      final service = GeminiKeyMealPhotoService(
+        key: 'k',
+        client: MockClient((request) async {
+          models.add(request.url.path);
+          if (models.length == 1) {
+            return http.Response(
+                'The Gemini API free tier is not available', 429);
+          }
+          return http.Response(
+              answer('{"is_food": true, "items": [{"name": "Rice", '
+                  '"grams": 160}]}'),
+              200);
+        }),
+      );
+      final result = await service.identify(_png, 'image/png');
+      expect(models, hasLength(2));
+      expect(result.foods.single.name, 'Rice');
+    });
+
+    test('a real failure says what went wrong', () async {
+      final service = GeminiKeyMealPhotoService(
+        key: 'k',
+        client: MockClient((request) async => http.Response('nope', 500)),
+      );
+      expect(
+        service.identify(_png, 'image/png'),
+        throwsA(isA<MealPhotoException>()),
+      );
     });
   });
 

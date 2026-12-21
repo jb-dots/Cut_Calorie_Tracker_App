@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_ai/firebase_ai.dart';
+import 'package:http/http.dart' as http;
 
 import '../models/food.dart';
 import 'food_search.dart';
@@ -83,8 +84,15 @@ abstract class MealPhotoService {
 }
 
 /// Asks Gemini through Firebase AI Logic. No API key is in the app.
+///
+/// Needs the Firebase project to have the Gemini free tier, which school
+/// (Workspace for Education) accounts often do not get.
 class GeminiMealPhotoService implements MealPhotoService {
-  static const model = 'gemini-3.5-flash-lite';
+  /// Tried in order; the next one is used if a model is not found.
+  static const models = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+  ];
 
   static const _prompt =
       'You help log meals for a Filipino calorie tracker. Look at the photo '
@@ -117,29 +125,48 @@ class GeminiMealPhotoService implements MealPhotoService {
 
   @override
   Future<MealPhotoResult> identify(Uint8List bytes, String mimeType) async {
-    try {
-      final ai = FirebaseAI.googleAI().generativeModel(
-        model: model,
-        generationConfig: GenerationConfig(
-          responseMimeType: 'application/json',
-          responseSchema: _schema,
-          temperature: 0.2,
-        ),
-      );
-      final response = await ai.generateContent([
-        Content.multi([TextPart(_prompt), InlineDataPart(mimeType, bytes)]),
-      ]).timeout(const Duration(seconds: 45));
-      final text = response.text;
-      if (text == null || text.isEmpty) {
-        throw const MealPhotoException(
-            'Could not read that photo. Try again, or search by name.');
+    Object? last;
+    for (final model in models) {
+      try {
+        return await _ask(model, bytes, mimeType);
+      } on MealPhotoException {
+        rethrow;
+      } catch (e) {
+        last = e;
+        if (!_modelMissing(e)) break;
       }
-      return MealPhotoResult.parse(text);
-    } on MealPhotoException {
-      rethrow;
-    } catch (e) {
-      throw MealPhotoException(_explain(e));
     }
+    throw MealPhotoException(_explain(last!));
+  }
+
+  Future<MealPhotoResult> _ask(
+      String model, Uint8List bytes, String mimeType) async {
+    final ai = FirebaseAI.googleAI().generativeModel(
+      model: model,
+      generationConfig: GenerationConfig(
+        responseMimeType: 'application/json',
+        responseSchema: _schema,
+        temperature: 0.2,
+      ),
+    );
+    final response = await ai.generateContent([
+      Content.multi([TextPart(_prompt), InlineDataPart(mimeType, bytes)]),
+    ]).timeout(const Duration(seconds: 45));
+    final text = response.text;
+    if (text == null || text.isEmpty) {
+      throw const MealPhotoException(
+          'Could not read that photo. Try again, or search by name.');
+    }
+    return MealPhotoResult.parse(text);
+  }
+
+  static bool _modelMissing(Object error) {
+    final text = error.toString().toLowerCase();
+    return text.contains('404') ||
+        text.contains('not found') ||
+        text.contains('is not supported') ||
+        text.contains('free tier is not available') ||
+        text.contains('quota');
   }
 
   static String _explain(Object error) {
@@ -160,7 +187,11 @@ class GeminiMealPhotoService implements MealPhotoService {
         text.contains('403')) {
       return 'Photo scan is not switched on yet for this app.';
     }
-    return 'Could not scan that photo. Check your internet, or search by name.';
+    final detail = error.toString().replaceAll(RegExp(r'\s+'), ' ');
+    final short =
+        detail.length > 160 ? '${detail.substring(0, 160)}...' : detail;
+    return 'Could not scan that photo. Check your internet, or search by '
+        'name.\n\n($short)';
   }
 }
 
@@ -208,4 +239,112 @@ List<Food> candidatesFor(DetectedFood item, FoodSearch mine, FoodSearch all,
     }
   }
   return null;
+}
+
+/// The same question, sent straight to the Gemini API with a key from
+/// aistudio.google.com. The key is put in at build time (see
+/// gemini_key.json) and is never committed.
+class GeminiKeyMealPhotoService implements MealPhotoService {
+  static const apiKey = String.fromEnvironment('GEMINI_API_KEY');
+
+  final String key;
+  final http.Client _client;
+
+  GeminiKeyMealPhotoService({String? key, http.Client? client})
+      : key = key ?? apiKey,
+        _client = client ?? http.Client();
+
+  static const _schema = {
+    'type': 'OBJECT',
+    'properties': {
+      'is_food': {'type': 'BOOLEAN'},
+      'items': {
+        'type': 'ARRAY',
+        'items': {
+          'type': 'OBJECT',
+          'properties': {
+            'name': {'type': 'STRING'},
+            'search_terms': {
+              'type': 'ARRAY',
+              'items': {'type': 'STRING'},
+            },
+            'grams': {'type': 'NUMBER'},
+            'portion': {
+              'type': 'OBJECT',
+              'properties': {
+                'amount': {'type': 'NUMBER'},
+                'unit': {'type': 'STRING'},
+              },
+            },
+          },
+          'required': ['name', 'grams'],
+        },
+      },
+    },
+    'required': ['is_food', 'items'],
+  };
+
+  @override
+  Future<MealPhotoResult> identify(Uint8List bytes, String mimeType) async {
+    Object? last;
+    for (final model in GeminiMealPhotoService.models) {
+      try {
+        return await _ask(model, bytes, mimeType);
+      } on MealPhotoException {
+        rethrow;
+      } catch (e) {
+        last = e;
+        if (!GeminiMealPhotoService._modelMissing(e)) break;
+      }
+    }
+    throw MealPhotoException(GeminiMealPhotoService._explain(last!));
+  }
+
+  Future<MealPhotoResult> _ask(
+      String model, Uint8List bytes, String mimeType) async {
+    final response = await _client
+        .post(
+          Uri.https('generativelanguage.googleapis.com',
+              '/v1beta/models/$model:generateContent'),
+          headers: {'x-goog-api-key': key, 'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'contents': [
+              {
+                'parts': [
+                  {'text': GeminiMealPhotoService._prompt},
+                  {
+                    'inline_data': {
+                      'mime_type': mimeType,
+                      'data': base64Encode(bytes),
+                    },
+                  },
+                ],
+              },
+            ],
+            'generationConfig': {
+              'responseMimeType': 'application/json',
+              'responseSchema': _schema,
+              'temperature': 0.2,
+            },
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+    if (response.statusCode != 200) {
+      // The text carries the status and message, which _explain reads.
+      throw Exception('${response.statusCode} ${response.body}');
+    }
+    final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+    final parts = (((json['candidates'] as List?)?.firstOrNull
+        as Map?)?['content'] as Map?)?['parts'] as List?;
+    final text = parts
+        ?.whereType<Map>()
+        .map((p) => p['text'])
+        .whereType<String>()
+        .join();
+    if (text == null || text.isEmpty) {
+      throw const MealPhotoException(
+          'Could not read that photo. Try again, or search by name.');
+    }
+    return MealPhotoResult.parse(text);
+  }
 }
