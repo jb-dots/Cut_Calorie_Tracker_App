@@ -406,9 +406,18 @@ class _RestBar extends StatelessWidget {
     final over = secondsLeft == 0;
     final time =
         '${secondsLeft ~/ 60}:${(secondsLeft % 60).toString().padLeft(2, '0')}';
+    // Compact buttons, so that the time and all three fit on one line.
+    final button = TextButton.styleFrom(
+      minimumSize: const Size(0, 36),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
     return Container(
+      key: const ValueKey('rest-bar'),
+      // As wide as the button below it, however the contents wrap.
+      width: double.infinity,
       margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
@@ -442,15 +451,20 @@ class _RestBar extends StatelessWidget {
             children: [
               TextButton(
                 onPressed: () => onAdjust(-15),
+                style: button,
                 child: const Text('-15s'),
               ),
               TextButton(
                 onPressed: () => onAdjust(15),
+                style: button,
                 child: const Text('+15s'),
               ),
               TextButton(
                 onPressed: onSkip,
-                style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+                style: button.copyWith(
+                  foregroundColor:
+                      const WidgetStatePropertyAll(AppColors.muted),
+                ),
                 child: Text(over ? 'Dismiss' : 'Skip'),
               ),
             ],

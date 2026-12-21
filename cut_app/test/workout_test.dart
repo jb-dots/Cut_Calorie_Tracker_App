@@ -763,6 +763,61 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('The rest bar is as wide as the finish button, on one line',
+      (tester) async {
+    await tester.runAsync(() async {
+      for (final (family, files) in [
+        ('DMSans', ['DMSans-Regular.ttf', 'DMSans-Medium.ttf']),
+        ('BebasNeue', ['BebasNeue-Regular.ttf']),
+      ]) {
+        final loader = FontLoader(family);
+        for (final f in files) {
+          loader.addFont(Future.value(
+              ByteData.sublistView(File('assets/fonts/$f').readAsBytesSync())));
+        }
+        await loader.load();
+      }
+    });
+    tester.view.physicalSize = const Size(392, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({'cutOnboardingDone': true});
+    final prefs = await SharedPreferences.getInstance();
+    await StorageService(prefs).saveRoutine(generateRoutine(survey()));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        foodCatalogProvider.overrideWithValue(catalog),
+      ],
+      child: const CutApp(),
+    ));
+    await tester.tap(find.text('Workout'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('START WORKOUT').first);
+    await tester.pump();
+    await tester.tap(find.text('START WORKOUT').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), '40');
+    await tester.enterText(find.byType(TextField).at(1), '10');
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pump();
+
+    final bar = find.byKey(const ValueKey('rest-bar'));
+    final finish = find.text('FINISH WORKOUT');
+    expect(bar, findsOneWidget);
+    // Same left and right edges as the button's padding, and the time and the
+    // three buttons share one line.
+    // The size includes the 20 px margin on each side, so it spans the screen.
+    expect(tester.getSize(bar).width, 392);
+    final time = tester.getCenter(find.textContaining('REST ')).dy;
+    for (final label in ['-15s', '+15s', 'Skip']) {
+      expect(
+          (tester.getCenter(find.text(label)).dy - time).abs(), lessThan(12));
+    }
+    expect(tester.getCenter(finish).dx, 392 / 2);
+  });
+
   testWidgets('Ticking a set starts a rest timer that can be adjusted',
       (tester) async {
     tester.view.physicalSize = const Size(500, 2400);
