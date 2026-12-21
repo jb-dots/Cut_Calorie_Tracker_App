@@ -12,6 +12,8 @@ import 'firebase_options.dart';
 import 'providers/account_provider.dart';
 import 'providers/calorie_provider.dart';
 import 'providers/food_provider.dart';
+import 'providers/reminder_provider.dart';
+import 'services/notification_service.dart';
 import 'services/food_search.dart';
 import 'services/storage_service.dart';
 import 'screens/login_screen.dart';
@@ -36,13 +38,26 @@ Future<List<Override>> _loadApp() async {
   final foods = await loadFoodCatalog(rootBundle);
   final firebaseReady = await _initFirebaseSafe();
   if (firebaseReady) await _claimLocalData(StorageService(prefs));
+  final notifications = await _initNotifications();
 
   return [
     // Inject the real SharedPreferences instance
     sharedPrefsProvider.overrideWithValue(prefs),
     firebaseReadyProvider.overrideWithValue(firebaseReady),
     foodCatalogProvider.overrideWithValue(foods),
+    notificationsProvider.overrideWithValue(notifications),
   ];
+}
+
+/// The app works without notifications, so this never stops it from starting.
+Future<AppNotifications> _initNotifications() async {
+  try {
+    return await LocalNotifications.create().timeout(
+      const Duration(seconds: 10),
+    );
+  } catch (_) {
+    return const NoopNotifications();
+  }
 }
 
 Future<bool> _initFirebaseSafe() async {
@@ -141,7 +156,9 @@ class _CutAppState extends ConsumerState<CutApp> with WidgetsBindingObserver {
     _scheduleMidnight();
     // After the first frame, so a slow connection never delays the app.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(syncProvider.notifier).pull();
+      if (!mounted) return;
+      ref.read(syncProvider.notifier).pull();
+      ref.read(reminderProvider.notifier).apply();
     });
   }
 

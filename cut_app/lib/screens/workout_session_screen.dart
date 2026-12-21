@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,7 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/workout.dart';
 import '../models/workout_log.dart';
 import '../providers/calorie_provider.dart';
+import '../providers/reminder_provider.dart' show notificationsProvider;
 import '../providers/workout_provider.dart';
+import '../services/notification_service.dart' show AppNotifications;
 import '../services/progression.dart';
 import '../theme/app_colors.dart';
 import '../utils/format.dart';
@@ -41,7 +44,8 @@ class WorkoutSessionScreen extends ConsumerStatefulWidget {
       _WorkoutSessionScreenState();
 }
 
-class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
+class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
+    with WidgetsBindingObserver {
   late final List<List<_SetEntry>> _entries;
   late final List<LoggedExercise?> _last;
   bool _saving = false;
@@ -51,9 +55,22 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
   int _overFor = 0;
   Timer? _restTimer;
 
+  /// When the rest ends. The countdown is worked out from this and the clock,
+  /// not by counting ticks, so it stays right when the phone sleeps.
+  DateTime? _restEndsAt;
+
+  /// The app left the screen during the rest, so a notification was set to
+  /// tell the user, and the bell is not rung again on return.
+  bool _awayDuringRest = false;
+  bool _askedToNotify = false;
+  // Read now: ref cannot be used once the screen is being taken down.
+  late final AppNotifications _notifications;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _notifications = ref.read(notificationsProvider);
     final sessions = ref.read(sessionsProvider);
     _last = [
       for (final e in widget.day.exercises) lastTime(sessions, e.exerciseId),
@@ -82,7 +99,9 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _restTimer?.cancel();
+    _notifications.cancelRestOver();
     for (final sets in _entries) {
       for (final entry in sets) {
         entry.dispose();
@@ -122,32 +141,70 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final end = _restEndsAt;
+    if (state == AppLifecycleState.paused && end != null) {
+      // The app is no longer on screen: let a notification say when rest ends.
+      _awayDuringRest = true;
+      _notifications.scheduleRestOver(end);
+    } else if (state == AppLifecycleState.resumed) {
+      // Timers stand still while the phone sleeps, so catch up first.
+      _tick();
+      _notifications.cancelRestOver();
+      if (_restEndsAt != null) _awayDuringRest = false;
+    }
+  }
+
   void _startRest(int seconds) {
     _restTimer?.cancel();
+    _restEndsAt = clock.now().add(Duration(seconds: seconds));
+    _awayDuringRest = false;
     setState(() {
       _restLeft = seconds;
       _overFor = 0;
     });
-    _restTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
-      setState(() {
-        if (_restLeft > 0) {
-          _restLeft--;
-          if (_restLeft == 0) {
-            _overFor = 4;
-            HapticFeedback.heavyImpact();
-            SystemSound.play(SystemSoundType.alert);
-          }
-        } else if (_overFor > 0) {
-          _overFor--;
+    _restTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    if (!_askedToNotify) {
+      // Android 13 and up ask the user the first time.
+      _askedToNotify = true;
+      _notifications.requestPermission();
+    }
+  }
+
+  void _tick() {
+    if (!mounted) return;
+    var ring = false;
+    setState(() {
+      final end = _restEndsAt;
+      if (end != null) {
+        final left = (end.difference(clock.now()).inMilliseconds / 1000).ceil();
+        if (left > 0) {
+          _restLeft = left;
+          return;
         }
-        if (_restLeft == 0 && _overFor == 0) timer.cancel();
-      });
+        // Time is up. If the app was away, the notification has said so.
+        _restEndsAt = null;
+        _restLeft = 0;
+        _overFor = 4;
+        ring = !_awayDuringRest;
+        _awayDuringRest = false;
+      } else if (_overFor > 0) {
+        _overFor--;
+      }
+      if (_restLeft == 0 && _overFor == 0) _restTimer?.cancel();
     });
+    if (ring) {
+      HapticFeedback.heavyImpact();
+      SystemSound.play(SystemSoundType.alert);
+    }
   }
 
   void _stopRest() {
     _restTimer?.cancel();
+    _restEndsAt = null;
+    _awayDuringRest = false;
+    _notifications.cancelRestOver();
     setState(() {
       _restLeft = 0;
       _overFor = 0;
@@ -157,7 +214,9 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen> {
   void _adjustRest(int seconds) {
     // Adding time after the bell starts a fresh rest.
     if (_restLeft == 0) return _startRest(seconds.clamp(5, 600));
-    setState(() => _restLeft = (_restLeft + seconds).clamp(1, 600));
+    final left = (_restLeft + seconds).clamp(1, 600);
+    _restEndsAt = clock.now().add(Duration(seconds: left));
+    setState(() => _restLeft = left);
   }
 
   Future<void> _finish() async {

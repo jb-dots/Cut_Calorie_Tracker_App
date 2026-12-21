@@ -5,6 +5,7 @@ import '../providers/account_provider.dart';
 import '../providers/calorie_provider.dart';
 import '../theme/app_colors.dart';
 import '../widgets/profile_form.dart';
+import '../widgets/reminders_card.dart';
 import '../widgets/section_card.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -32,6 +33,8 @@ class ProfileScreen extends ConsumerWidget {
         child: Column(
           children: [
             const _AccountCard(),
+            const SizedBox(height: 14),
+            const RemindersCard(),
             const SizedBox(height: 14),
             ProfileForm(
               initial: ref.read(userProfileProvider),
