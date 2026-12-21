@@ -18,6 +18,19 @@ void main() {
     List<String> names(String query) =>
         FoodSearch(catalog).search(query).map((f) => f.name).toList();
 
+    test('fast food chains can be found by name', () {
+      for (final chain in [
+        'chowking',
+        'jollibee',
+        'mcdonalds',
+        'mang inasal'
+      ]) {
+        expect(names(chain.replaceAll('mcdonalds', "mcdonald's")), isNotEmpty,
+            reason: chain);
+      }
+      expect(names('chowking').first, startsWith('Chowking'));
+    });
+
     test('short aliases only match whole words', () {
       expect(names('milk').first, startsWith('Milk'));
       expect(names('milk').where((n) => n.startsWith('Mang Inasal')), isEmpty);
@@ -48,7 +61,8 @@ void main() {
     for (final food in catalog) {
       expect(food.calPer100, inInclusiveRange(0.1, 905), reason: food.name);
       expect(
-        food.resolvedCarbsPer100 + food.resolvedFatsPer100 +
+        food.resolvedCarbsPer100 +
+            food.resolvedFatsPer100 +
             food.resolvedProteinPer100,
         lessThan(102),
         reason: food.name,
@@ -73,8 +87,17 @@ void main() {
 
   group('macros', () {
     test('real values match the calories', () {
-      for (final query in ['boiled egg', 'banana', 'salmon', 'olive oil',
-          'white rice', 'peanut butter', 'oats', 'whole wheat', 'cheddar']) {
+      for (final query in [
+        'boiled egg',
+        'banana',
+        'salmon',
+        'olive oil',
+        'white rice',
+        'peanut butter',
+        'oats',
+        'whole wheat',
+        'cheddar'
+      ]) {
         final item = FoodSearch(catalog).search(query).first;
         final kcal = item.resolvedCarbsPer100 * 4 +
             item.resolvedFatsPer100 * 9 +
@@ -86,12 +109,14 @@ void main() {
 
     double fatShare(String name) =>
         MacroEstimator.estimate(caloriesPer100: 100, foodName: name)
-            .fatsPer100 * 9 / 100;
+            .fatsPer100 *
+        9 /
+        100;
 
     test('estimates look at whole words', () {
       // Real potato chips are about 35 g fat and 53 g carbs.
-      final chips =
-          MacroEstimator.estimate(caloriesPer100: 545, foodName: 'Potato chips');
+      final chips = MacroEstimator.estimate(
+          caloriesPer100: 545, foodName: 'Potato chips');
       expect(chips.fatsPer100, closeTo(33, 3));
       expect(chips.carbsPer100, closeTo(50, 5));
       expect(fatShare('Boiled peas'), lessThan(0.5));
