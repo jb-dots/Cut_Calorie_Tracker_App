@@ -12,8 +12,9 @@ abstract class AppNotifications {
   /// whether they are allowed.
   Future<bool> requestPermission();
 
-  /// Shows "rest is over" at [at], even if the app is closed or the phone is
-  /// locked.
+  /// Shows a live countdown to [at] in the notification shade and on the lock
+  /// screen, and "rest is over" when it ends, even if the app is closed or the
+  /// phone is locked.
   Future<void> scheduleRestOver(DateTime at);
 
   Future<void> cancelRestOver();
@@ -53,6 +54,7 @@ class NoopNotifications implements AppNotifications {
 
 class LocalNotifications implements AppNotifications {
   static const _restId = 1;
+  static const _restLiveId = 5;
   static const _mealId = 2;
   static const _weighInId = 3;
   static const _testId = 4;
@@ -66,6 +68,32 @@ class LocalNotifications implements AppNotifications {
     icon: 'ic_stat_cut',
     category: AndroidNotificationCategory.alarm,
   );
+
+  static AndroidNotificationDetails _countdown(DateTime end, int remainingMs) =>
+      AndroidNotificationDetails(
+        'rest_running',
+        'Rest countdown',
+        channelDescription: 'Shows the time left while you rest between sets',
+        // Low importance: it sits in the shade without a sound or a pop-up.
+        importance: Importance.low,
+        priority: Priority.low,
+        icon: 'ic_stat_cut',
+        playSound: false,
+        enableVibration: false,
+        ongoing: true,
+        autoCancel: false,
+        onlyAlertOnce: true,
+        showWhen: true,
+        // The phone itself draws and updates the countdown, so it keeps
+        // running with the app closed and shows on the lock screen.
+        when: end.millisecondsSinceEpoch,
+        usesChronometer: true,
+        chronometerCountDown: true,
+        visibility: NotificationVisibility.public,
+        category: AndroidNotificationCategory.progress,
+        // Goes away by itself as "rest is over" takes its place.
+        timeoutAfter: remainingMs,
+      );
 
   static const _reminderChannel = AndroidNotificationDetails(
     'reminders',
@@ -114,6 +142,17 @@ class LocalNotifications implements AppNotifications {
   @override
   Future<void> scheduleRestOver(DateTime at) async {
     try {
+      final remainingMs = at.difference(DateTime.now()).inMilliseconds;
+      if (remainingMs > 1000) {
+        await _plugin.show(
+          id: _restLiveId,
+          title: 'Resting',
+          body: 'Your next set is when the timer reaches zero.',
+          notificationDetails: NotificationDetails(
+            android: _countdown(at, remainingMs),
+          ),
+        );
+      }
       await _plugin.zonedSchedule(
         id: _restId,
         title: 'Rest over',
@@ -128,7 +167,10 @@ class LocalNotifications implements AppNotifications {
   }
 
   @override
-  Future<void> cancelRestOver() => _plugin.cancel(id: _restId);
+  Future<void> cancelRestOver() async {
+    await _plugin.cancel(id: _restLiveId);
+    await _plugin.cancel(id: _restId);
+  }
 
   @override
   Future<void> showTest() => _plugin.show(

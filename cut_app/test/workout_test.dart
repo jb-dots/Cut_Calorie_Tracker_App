@@ -672,7 +672,17 @@ void main() {
     await tester.tap(find.byType(Checkbox).first);
     await tester.pump();
     expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
+    // The rest pop-up comes up; dismissing it leaves the workout as it was.
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    expect(find.text('REST'), findsNothing);
+    expect(find.byType(Dialog), findsNothing);
+    // Let the earlier "Enter the reps first." message go; it covers the button.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('FINISH WORKOUT'));
+    await tester.pump();
     await tester.tap(find.text('FINISH WORKOUT'));
     await tester.pumpAndSettle();
     expect(find.text('Workout saved.'), findsOneWidget);
@@ -748,10 +758,10 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), '10');
     await tester.tap(find.byType(Checkbox).first);
     await tester.pump();
-    expect(find.textContaining('REST '), findsOneWidget);
+    expect(find.text('REST'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Skip'));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     // A second set puts "Remove last" next to "Add set"; a layout that
     // cannot fit both would throw an overflow here.
@@ -763,7 +773,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('The rest bar is as wide as the finish button, on one line',
+  testWidgets('The rest timer is a pop-up in the middle of the screen',
       (tester) async {
     await tester.runAsync(() async {
       for (final (family, files) in [
@@ -803,19 +813,17 @@ void main() {
     await tester.tap(find.byType(Checkbox).first);
     await tester.pump();
 
-    final bar = find.byKey(const ValueKey('rest-bar'));
-    final finish = find.text('FINISH WORKOUT');
-    expect(bar, findsOneWidget);
-    // Same left and right edges as the button's padding, and the time and the
-    // three buttons share one line.
-    // The size includes the 20 px margin on each side, so it spans the screen.
-    expect(tester.getSize(bar).width, 392);
-    final time = tester.getCenter(find.textContaining('REST ')).dy;
+    // It is a pop-up in the middle of the screen, not a bar above the button.
+    final dialog = find.byType(Dialog);
+    expect(dialog, findsOneWidget);
+    final center = tester.getCenter(dialog);
+    expect(center.dx, closeTo(392 / 2, 1));
+    expect(center.dy, closeTo(850 / 2, 1));
+    expect(tester.getSize(find.text('Skip')).width, lessThan(392 - 64));
+    expect(find.byKey(const ValueKey('rest-bar')), findsNothing);
     for (final label in ['-15s', '+15s', 'Skip']) {
-      expect(
-          (tester.getCenter(find.text(label)).dy - time).abs(), lessThan(12));
+      expect(find.text(label), findsOneWidget);
     }
-    expect(tester.getCenter(finish).dx, 392 / 2);
   });
 
   testWidgets('Ticking a set starts a rest timer that can be adjusted',
@@ -845,38 +853,39 @@ void main() {
     await tester.tap(find.text('START WORKOUT').first);
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('REST '), findsNothing);
+    expect(find.text('REST'), findsNothing);
     await tester.enterText(find.byType(TextField).at(0), '40');
     await tester.enterText(find.byType(TextField).at(1), '10');
     await tester.tap(find.byType(Checkbox).first);
     await tester.pump();
-    expect(find.text('REST  ${clock(rest)}'), findsOneWidget);
+    expect(find.text(clock(rest)), findsOneWidget);
 
     // It counts down.
     await tester.pump(const Duration(seconds: 5));
-    expect(find.text('REST  ${clock(rest - 5)}'), findsOneWidget);
+    expect(find.text(clock(rest - 5)), findsOneWidget);
 
     // Time can be added or taken off.
     await tester.tap(find.text('+15s'));
     await tester.pump();
-    expect(find.text('REST  ${clock(rest - 5 + 15)}'), findsOneWidget);
+    expect(find.text(clock(rest - 5 + 15)), findsOneWidget);
     await tester.tap(find.text('-15s'));
     await tester.pump();
-    expect(find.text('REST  ${clock(rest - 5)}'), findsOneWidget);
+    expect(find.text(clock(rest - 5)), findsOneWidget);
 
     // Skipping ends it, and so does un-ticking the set.
     await tester.tap(find.text('Skip'));
-    await tester.pump();
-    expect(find.textContaining('REST '), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('REST'), findsNothing);
 
+    // Tapping outside the pop-up also ends the rest.
     await tester.tap(find.byType(Checkbox).first);
     await tester.pump();
     await tester.tap(find.byType(Checkbox).first);
-    await tester.pump();
-    expect(find.textContaining('REST '), findsOneWidget);
-    await tester.tap(find.byType(Checkbox).first);
-    await tester.pump();
-    expect(find.textContaining('REST '), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('REST'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('REST'), findsNothing);
   });
 
   testWidgets('The rest timer rings when time is up, then goes away',
@@ -913,8 +922,9 @@ void main() {
     await tester.pump(Duration(seconds: rest));
     expect(find.text('Rest over. Next set!'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     expect(find.text('Rest over. Next set!'), findsNothing);
-    expect(find.textContaining('REST '), findsNothing);
+    expect(find.text('REST'), findsNothing);
   });
 
   testWidgets('Leaving a workout with ticked sets asks first', (tester) async {
@@ -949,6 +959,8 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), '8');
     await tester.tap(find.byType(Checkbox).first);
     await tester.pump();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.text('Leave this workout?'), findsOneWidget);
@@ -992,6 +1004,10 @@ void main() {
     await tester.ensureVisible(find.byType(Checkbox).last);
     await tester.tap(find.byType(Checkbox).last);
     await tester.pump();
+    if (find.text('Skip').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+    }
     await tester.ensureVisible(find.text('FINISH WORKOUT'));
     await tester.tap(find.text('FINISH WORKOUT'));
     await tester.pumpAndSettle();

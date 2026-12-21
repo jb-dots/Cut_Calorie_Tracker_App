@@ -264,6 +264,8 @@ void main() {
       expect(notifications.permissionAsks, 0);
       await tickFirstSet(tester);
       expect(notifications.permissionAsks, 1);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(Checkbox).at(1));
       await tester.pump();
       expect(notifications.permissionAsks, 1);
@@ -318,7 +320,7 @@ void main() {
       final left = rest - 20;
       final clockText =
           '${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}';
-      expect(find.text('REST  $clockText'), findsOneWidget);
+      expect(find.text(clockText), findsOneWidget);
 
       // Still in time, so the bell is rung here as usual.
       await tester.pump(Duration(seconds: left));

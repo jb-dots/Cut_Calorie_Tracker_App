@@ -63,6 +63,14 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   /// tell the user, and the bell is not rung again on return.
   bool _awayDuringRest = false;
   bool _askedToNotify = false;
+
+  /// What the rest pop-up shows. It reads this, so it updates by itself.
+  final _restUi =
+      ValueNotifier<({int left, bool over})>((left: 0, over: false));
+  bool _restDialogOpen = false;
+
+  /// The pop-up is being closed by the code, not by the user.
+  bool _closingRestDialog = false;
   // Read now: ref cannot be used once the screen is being taken down.
   late final AppNotifications _notifications;
 
@@ -101,6 +109,7 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _restTimer?.cancel();
+    _restUi.dispose();
     _notifications.cancelRestOver();
     for (final sets in _entries) {
       for (final entry in sets) {
@@ -165,6 +174,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       _overFor = 0;
     });
     _restTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    _syncRestUi();
+    _showRestDialog();
     if (!_askedToNotify) {
       // Android 13 and up ask the user the first time.
       _askedToNotify = true;
@@ -194,6 +205,8 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
       }
       if (_restLeft == 0 && _overFor == 0) _restTimer?.cancel();
     });
+    _syncRestUi();
+    if (_restLeft == 0 && _overFor == 0) _closeRestDialog();
     if (ring) {
       HapticFeedback.heavyImpact();
       SystemSound.play(SystemSoundType.alert);
@@ -205,10 +218,12 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     _restEndsAt = null;
     _awayDuringRest = false;
     _notifications.cancelRestOver();
+    _closeRestDialog();
     setState(() {
       _restLeft = 0;
       _overFor = 0;
     });
+    _syncRestUi();
   }
 
   void _adjustRest(int seconds) {
@@ -217,6 +232,43 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
     final left = (_restLeft + seconds).clamp(1, 600);
     _restEndsAt = clock.now().add(Duration(seconds: left));
     setState(() => _restLeft = left);
+    _syncRestUi();
+  }
+
+  void _syncRestUi() {
+    _restUi.value = (left: _restLeft, over: _restLeft == 0 && _overFor > 0);
+  }
+
+  /// The countdown is a pop-up in the middle of the screen.
+  void _showRestDialog() {
+    if (_restDialogOpen) return;
+    _restDialogOpen = true;
+    showDialog<void>(
+      context: context,
+      builder: (_) => ValueListenableBuilder(
+        valueListenable: _restUi,
+        builder: (_, rest, __) => _RestDialog(
+          secondsLeft: rest.left,
+          over: rest.over,
+          onAdjust: _adjustRest,
+          onSkip: _stopRest,
+        ),
+      ),
+    ).then((_) {
+      _restDialogOpen = false;
+      if (_closingRestDialog) {
+        _closingRestDialog = false;
+        return;
+      }
+      // Tapped outside it, or Back: that ends the rest.
+      if (mounted) _stopRest();
+    });
+  }
+
+  void _closeRestDialog() {
+    if (!_restDialogOpen || !mounted) return;
+    _closingRestDialog = true;
+    Navigator.of(context).pop();
   }
 
   Future<void> _finish() async {
@@ -350,12 +402,6 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
                       ],
                     ),
                   ),
-                  if (_restLeft > 0 || _overFor > 0)
-                    _RestBar(
-                      secondsLeft: _restLeft,
-                      onAdjust: _adjustRest,
-                      onSkip: _stopRest,
-                    ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                     child: ElevatedButton(
@@ -389,87 +435,117 @@ class _WorkoutSessionScreenState extends ConsumerState<WorkoutSessionScreen>
   }
 }
 
-/// The countdown shown between sets.
-class _RestBar extends StatelessWidget {
+/// The countdown between sets, in the middle of the screen.
+class _RestDialog extends StatelessWidget {
   final int secondsLeft;
+  final bool over;
   final ValueChanged<int> onAdjust;
   final VoidCallback onSkip;
 
-  const _RestBar({
+  const _RestDialog({
     required this.secondsLeft,
+    required this.over,
     required this.onAdjust,
     required this.onSkip,
   });
 
   @override
   Widget build(BuildContext context) {
-    final over = secondsLeft == 0;
     final time =
         '${secondsLeft ~/ 60}:${(secondsLeft % 60).toString().padLeft(2, '0')}';
-    // Compact buttons, so that the time and all three fit on one line.
-    final button = TextButton.styleFrom(
-      minimumSize: const Size(0, 36),
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    final adjust = OutlinedButton.styleFrom(
+      foregroundColor: AppColors.accent,
+      side: const BorderSide(color: AppColors.border),
+      minimumSize: const Size(0, 44),
     );
-    return Container(
-      key: const ValueKey('rest-bar'),
-      // As wide as the button below it, however the contents wrap.
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: over ? AppColors.accent : AppColors.border),
+    return Dialog(
+      backgroundColor: AppColors.surface,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: over ? AppColors.accent : AppColors.border),
       ),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: 4,
-        children: [
-          Row(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.timer_outlined,
-                  size: 20, color: AppColors.accent),
-              const SizedBox(width: 8),
-              Text(
-                over ? 'Rest over. Next set!' : 'REST  $time',
-                style: TextStyle(
-                  fontFamily: over ? null : 'BebasNeue',
-                  color: over ? AppColors.accent : AppColors.text,
-                  fontSize: over ? 15 : 24,
-                  fontWeight: over ? FontWeight.w500 : FontWeight.normal,
-                  letterSpacing: over ? 0 : 1.2,
+                  size: 30, color: AppColors.accent),
+              const SizedBox(height: 6),
+              if (over)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  child: Text(
+                    'Rest over. Next set!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'BebasNeue',
+                      color: AppColors.accent,
+                      fontSize: 34,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                )
+              else ...[
+                const Text(
+                  'REST',
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 14,
+                    letterSpacing: 2,
+                  ),
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    time,
+                    style: const TextStyle(
+                      fontFamily: 'BebasNeue',
+                      color: AppColors.text,
+                      fontSize: 80,
+                      height: 1.05,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => onAdjust(-15),
+                    style: adjust,
+                    child: const Text('-15s'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => onAdjust(15),
+                    style: adjust,
+                    child: const Text('+15s'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: onSkip,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.accent,
+                    foregroundColor: AppColors.background,
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  child: Text(over ? 'Dismiss' : 'Skip'),
                 ),
               ),
             ],
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextButton(
-                onPressed: () => onAdjust(-15),
-                style: button,
-                child: const Text('-15s'),
-              ),
-              TextButton(
-                onPressed: () => onAdjust(15),
-                style: button,
-                child: const Text('+15s'),
-              ),
-              TextButton(
-                onPressed: onSkip,
-                style: button.copyWith(
-                  foregroundColor:
-                      const WidgetStatePropertyAll(AppColors.muted),
-                ),
-                child: Text(over ? 'Dismiss' : 'Skip'),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
