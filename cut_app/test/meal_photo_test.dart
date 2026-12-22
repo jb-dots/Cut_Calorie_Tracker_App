@@ -281,7 +281,7 @@ void main() {
         (tester) async {
       await openAddFood(tester);
       photos.result = const MealPhotoResult(
-          isFood: true, foods: [DetectedFood(name: 'Qqqq zzzz', grams: 100)]);
+          isFood: true, foods: [DetectedFood(name: 'Xqvwj plmgh', grams: 100)]);
       await startScan(tester);
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();

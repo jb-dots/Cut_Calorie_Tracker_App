@@ -29,6 +29,46 @@ void main() {
             reason: chain);
       }
       expect(names('chowking').first, startsWith('Chowking'));
+      expect(names('tender juicy'), isNotEmpty);
+      expect(names('purefoods hotdog'), isNotEmpty);
+      expect(names('lucky me pancit canton'), isNotEmpty);
+      expect(names('crispy ulam burger').first, 'CDO: Crispy Ulam Burger');
+      expect(names('cdo crispy burger'), contains('CDO: Crispy Ulam Burger'));
+    });
+
+    test('a misspelled search still finds the food', () {
+      expect(names('kaldereta').first, contains('caldereta'));
+      expect(names('pansit canton'), anyElement(contains('Pancit Canton')));
+      expect(names('sinigan'), anyElement(startsWith('Sinigang')));
+      expect(names('adobbo'), anyElement(contains('adobo')));
+      expect(names('ciken adobo'), anyElement(contains('adobo')));
+      expect(names('tocinoo'), anyElement(contains('ocino')));
+      expect(names('jolibee'), isNotEmpty);
+      expect(names('chowkin'), anyElement(startsWith('Chowking')));
+    });
+
+    test('exact matches stay ahead of close spellings', () {
+      final found = names('rice');
+      expect(found.first.toLowerCase(), contains('rice'));
+      expect(names('xqzvw'), isEmpty);
+    });
+
+    test('the dishes that were missing can be found', () {
+      for (final q in [
+        'kare kare',
+        'tapsilog',
+        'halo halo',
+        'sotanghon',
+        'fishball',
+        'chicharon',
+        'pastillas',
+        'biko',
+        'hopia',
+        'igado',
+        'bagnet',
+      ]) {
+        expect(names(q), isNotEmpty, reason: q);
+      }
     });
 
     test('short aliases only match whole words', () {
