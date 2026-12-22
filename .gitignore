@@ -1,0 +1,7 @@
+
+# Local only: never commit these
+cut_app/screenshots/
+*.apk
+*.csv
+test.jpg
+gemini_key.json
